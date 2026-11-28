@@ -36,7 +36,7 @@
 
 (function aiBomExport() {
     var SCHEMA_VERSION = 'v1'
-    var PACK_VERSION = '1.4.7'
+    var PACK_VERSION = '1.4.8'
     var ENTITY_CAP = 200
     var FIELD_CAP = 200
 

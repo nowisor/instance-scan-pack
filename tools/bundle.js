@@ -1,6 +1,6 @@
 // Read-only: safe for production use
 //
-// nowisor bundle tool v2.4.2 - emits nowisor-scan-bundle schema 2
+// nowisor bundle tool v2.5.0 - emits nowisor-scan-bundle schema 2
 // Paste-into-Background-Script offline mode: no connection, no credentials.
 //
 // The fifth install-free sensor in tools/. Performs, inside your instance,
@@ -65,6 +65,20 @@
 // it can see of how many exist, and which of four tables refuse it - no user
 // data beyond the run-by account. And the name of each ACL operation the
 // rules it read refer to by id.
+// Since pack 1.4.8, what can grant a role: the create and write ACLs on the
+// four role-grant tables (name, operation, decision type, origin, whether
+// each has a script or a condition - never the script or condition text),
+// the roles those ACLs name, the user names of the active users who hold
+// such a role, the groups that hold admin, which roles contain which, and
+// the client-callable script includes and scripted REST operations whose
+// script names one of those tables or a longer name that contains it
+// (name and origin, and which of them name the table itself - never the
+// script).
+// For those ACLs, script includes and operations, the user name of the
+// record's creator, which the origin rule takes as one of its inputs. For
+// the ACLs and script includes in the global package, whether that creator
+// is a user on this instance: a read of sys_user by those names that
+// returns the user name and nothing else.
 // No ticket, CMDB or end-user records.
 //
 // INTEGRITY
@@ -83,7 +97,8 @@
 // script-include, job and dictionary reads, the four counted dynamic-code
 // pattern reads, the table-origin read and the knowledge-base reads) and
 // pack 1.4.0 (the paged AI-surface reads), pack 1.4.2 (the Security
-// Center reads) and pack 1.4.5 (the REST API gate reads and the user count),
+// Center reads), pack 1.4.5 (the REST API gate reads and the user count)
+// and pack 1.4.8 (the routes-to-admin reads),
 // which are plain GlideRecord
 // queries: an admin's GlideRecordSecure query drops
 // rows, so the read comes back short of its total. The 500-row empty-ACL
@@ -129,8 +144,8 @@
     // recorded as not read, and the check it feeds is not assessed. ON: they
     // are made last, so the time cap stops nothing else.
     var READ_TRANSACTION_LOG = false
-    var PACK_VERSION = '1.4.7'
-    var TOOL_VERSION = '2.4.2'
+    var PACK_VERSION = '1.4.8'
+    var TOOL_VERSION = '2.5.0'
     var SEPARATOR = '---NOWISOR_BUNDLE---'
     var END_SEPARATOR = '---NOWISOR_BUNDLE_END---'
     // Schema 2 prints one section per line. A read longer than this goes on
@@ -1225,6 +1240,9 @@
     var CHECK_PAGE = 1000
     var CHECK_MAX_PAGES = 50
     var unfiltered = {}
+    // pack 1.4.8: the count each of those reads recorded, for a read that
+    // must tell a predicate that matched the whole table
+    var unfilteredTotal = {}
 
     // pack 1.4.0: a whole-table read (no predicate) orders only, and sends no
     // unfiltered count - there is no predicate to prove parsed
@@ -1238,15 +1256,22 @@
         }, true, true)
     }
 
+    // the count of the last checkRead that answered: a caller that must
+    // know its rows are the whole answer compares the two
+    var checkTotal = null
     function checkRead(path, query, fields) {
+        checkTotal = null
         if (query && !unfiltered.hasOwnProperty(path)) {
             unfiltered[path] = true
-            table(path, { sysparm_fields: 'sys_id', sysparm_limit: '1' }, true, true)
+            var uc = table(path,
+                { sysparm_fields: 'sys_id', sysparm_limit: '1' }, true, true)
+            unfilteredTotal[path] = uc.error ? null : uc.total
         }
         var first = checkPage(path, query, fields, 0)
         if (first.error || first.total === null) {
             return null
         }
+        checkTotal = first.total
         var needed = Math.ceil(first.total / CHECK_PAGE)
         if (needed > CHECK_MAX_PAGES) {
             needed = CHECK_MAX_PAGES
@@ -1846,6 +1871,326 @@
                 }
             }
         }
+    }
+
+    // --- Routes to admin (pack 1.4.8) --------------------------------------
+    // What can grant a role (vsme-app lib/routes-to-admin/read-set.js): made
+    // after every existing check's reads but the transaction log's (off as
+    // shipped, and last), so the time cap stops these first. No
+    // script and no condition text is read: a script field is named only
+    // in a query. The tables and predicate fields are confirmed first; a
+    // read whose field was not confirmed is not made. The script-include
+    // and REST-operation reads are made only for the tables that are
+    // targets on this instance.
+    section('routes_to_admin')
+    var RT_T = ['sys_user_has_role', 'sys_group_has_role',
+        'sys_user_grmember', 'sys_user_role_contains']
+    var RT_ALL = RT_T.concat(['sys_user_role', 'sys_user',
+        'sys_security_acl', 'sys_security_acl_role',
+        'sys_script_include', 'sys_ws_operation'])
+    var RT_DICT = 'nameINsys_user_has_role,sys_user_role,sys_user,'
+    RT_DICT += 'sys_security_acl,sys_security_acl_role,'
+    RT_DICT += 'sys_group_has_role,sys_user_role_contains,'
+    RT_DICT += 'sys_script_include,sys_ws_operation'
+    RT_DICT += '^elementINactive,advanced,client_callable,condition,'
+    RT_DICT += 'contains,decision_type,group,name,operation,'
+    RT_DICT += 'operation_script,requires_acl_authorization,role,script,'
+    RT_DICT += 'security_attribute,state,sys_security_acl,sys_user_role,'
+    RT_DICT += 'user,user_name'
+
+    function rtVal(v) {
+        if (v && typeof v === 'object') {
+            return v.value === undefined || v.value === null
+                ? '' : String(v.value)
+        }
+        return v === undefined || v === null ? '' : String(v)
+    }
+
+    function rtIds(rows, field) {
+        var seen = {}
+        var out = []
+        for (var i = 0; i < rows.length; i++) {
+            var id = rtVal(rows[i][field])
+            if (id && !seen[id]) {
+                seen[id] = true
+                out.push(id)
+            }
+        }
+        out.sort()
+        return out
+    }
+
+    // one read per chunk of 100 ids; null when any chunk was not read
+    function rtChunked(path, before, ids, after, fields) {
+        var rows = []
+        var failed = false
+        for (var i = 0; i < ids.length; i += 100) {
+            var q = before + ids.slice(i, i + 100).join(',') + after
+            var got = checkRead(path, q, fields)
+            if (got === null) {
+                failed = true
+            } else {
+                rows = rows.concat(got)
+            }
+        }
+        return failed ? null : rows
+    }
+
+    function rtTableOf(name) {
+        for (var i = 0; i < RT_T.length; i++) {
+            if (name === RT_T[i] || name.indexOf(RT_T[i] + '.') === 0) {
+                return RT_T[i]
+            }
+        }
+        return null
+    }
+
+    // ^OR, not nameIN: nameIN on sys_db_object is the table-origin read
+    var rtTables = checkRead('sys_db_object',
+        'name=' + RT_ALL.join('^ORname='), 'name')
+    var rtFields = checkRead('sys_dictionary', RT_DICT, 'name,element')
+    var rtHave = {}
+    var rtCol = {}
+    var rtVerified = rtTables !== null && rtFields !== null
+    if (rtVerified) {
+        for (var rt1 = 0; rt1 < rtTables.length; rt1++) {
+            rtHave[rtVal(rtTables[rt1].name)] = true
+        }
+        for (var rt2 = 0; rt2 < rtFields.length; rt2++) {
+            var rtPair = rtVal(rtFields[rt2].name) + '.'
+            rtCol[rtPair + rtVal(rtFields[rt2].element)] = true
+        }
+    }
+
+    // every table and field a read needs was confirmed on this run
+    function rtOk(path, pairs) {
+        if (!rtVerified || !rtHave[path]) {
+            return false
+        }
+        for (var i = 0; i < pairs.length; i++) {
+            var tbl = pairs[i].split('.')[0]
+            if (!rtHave[tbl] || !rtCol[pairs[i]]) {
+                return false
+            }
+        }
+        return true
+    }
+
+    // the id of a role, from the reference on a grant row that names it
+    function rtRoleRef(roleName) {
+        var ok = rtOk('sys_user_has_role', ['sys_user_has_role.role',
+            'sys_user_has_role.state', 'sys_user_role.name'])
+        if (!ok) {
+            return { rows: null, id: '' }
+        }
+        var rows = checkRead('sys_user_has_role',
+            'role.name=' + roleName + '^state=active', 'role')
+        var ids = rows === null ? [] : rtIds(rows, 'role')
+        return { rows: rows, id: ids.length === 1 ? ids[0] : '' }
+    }
+
+    var rtAdmin = rtRoleRef('admin').id
+    var rtSecRef = rtRoleRef('security_admin')
+    var rtSec = rtSecRef.id
+    // nobody holds security_admin: one ACL role row that names it
+    if (!rtSec && rtSecRef.rows !== null && rtSecRef.rows.length === 0
+        && rtOk('sys_security_acl_role',
+            ['sys_security_acl_role.sys_user_role', 'sys_user_role.name'])) {
+        if (!unfiltered.hasOwnProperty('sys_security_acl_role')) {
+            unfiltered.sys_security_acl_role = true
+            var rtUc = table('sys_security_acl_role',
+                { sysparm_fields: 'sys_id', sysparm_limit: '1' }, true, true)
+            unfilteredTotal.sys_security_acl_role = rtUc.error
+                ? null : rtUc.total
+        }
+        var rtFb = table('sys_security_acl_role', {
+            sysparm_query: 'sys_user_role.name=security_admin',
+            sysparm_fields: 'sys_user_role',
+            sysparm_limit: '1'
+        }, true, true)
+        // a predicate that matched the whole table names no role
+        var rtFbAll = unfilteredTotal.sys_security_acl_role
+        var rtFbWhole = typeof rtFb.total === 'number'
+            && typeof rtFbAll === 'number'
+            && rtFbAll > 0 && rtFb.total >= rtFbAll
+        if (!rtFb.error && typeof rtFb.total === 'number' && !rtFbWhole) {
+            var rtFbIds = rtIds(listOf(rtFb.result), 'sys_user_role')
+            rtSec = rtFbIds.length === 1 ? rtFbIds[0] : ''
+        }
+    }
+
+    var RT_NAME = 'nameIN' + RT_T.join(',')
+    for (var rt3 = 0; rt3 < RT_T.length; rt3++) {
+        RT_NAME += '^ORnameSTARTSWITH' + RT_T[rt3] + '.'
+    }
+    // the origin fields with the record's creator (one input of the
+    // origin rule; the app declares the same list on a connection)
+    var RT_ORIGIN = ORIGIN + ',sys_created_by'
+    var RT_ACL_F = 'sys_id,name,operation,operation.name,type,type.name,'
+    RT_ACL_F += 'advanced,'
+    if (rtCol['sys_security_acl.decision_type']) {
+        RT_ACL_F += 'decision_type,'
+    }
+    if (rtCol['sys_security_acl.security_attribute']) {
+        RT_ACL_F += 'security_attribute,'
+    }
+    RT_ACL_F += RT_ORIGIN
+    var rtAcls = null
+    if (rtOk('sys_security_acl', ['sys_security_acl.active',
+        'sys_security_acl.name', 'sys_security_acl.operation'])) {
+        rtAcls = checkRead('sys_security_acl',
+            'active=true^' + RT_NAME, RT_ACL_F)
+    }
+    // which of them carry a condition: ids only, never the condition
+    if (rtOk('sys_security_acl', ['sys_security_acl.active',
+        'sys_security_acl.name', 'sys_security_acl.condition'])) {
+        checkRead('sys_security_acl',
+            'active=true^' + RT_NAME + '^conditionISNOTEMPTY', 'sys_id')
+    }
+    var rtContains = null
+    if (rtOk('sys_user_role_contains', ['sys_user_role_contains.role',
+        'sys_user_role_contains.contains'])) {
+        rtContains = checkRead('sys_user_role_contains', '',
+            'role,contains')
+        // a short read decides no target (the app's rule)
+        if (rtContains !== null && rtContains.length < checkTotal) {
+            rtContains = null
+        }
+    }
+
+    // the create and write ACLs, by the operation's name
+    var rtCw = []
+    for (var rt4 = 0; rtAcls !== null && rt4 < rtAcls.length; rt4++) {
+        var rtOp = rtVal(rtAcls[rt4]['operation.name'])
+        var rtOn = rtTableOf(rtVal(rtAcls[rt4].name))
+        if ((rtOp === 'create' || rtOp === 'write') && rtOn) {
+            rtCw.push(rtAcls[rt4])
+        }
+    }
+    var rtRoleRows = null
+    var rtAclIds = rtIds(rtCw, 'sys_id')
+    if (rtAclIds.length && rtOk('sys_security_acl_role',
+        ['sys_security_acl_role.sys_security_acl',
+            'sys_security_acl_role.sys_user_role'])) {
+        rtRoleRows = rtChunked('sys_security_acl_role',
+            'sys_security_aclIN', rtAclIds, '',
+            'sys_security_acl,sys_user_role')
+    }
+    var rtRoles = rtRoleRows === null ? [] : rtRoleRows
+    var rtNamed = rtIds(rtRoles, 'sys_user_role')
+    if (rtNamed.length && rtOk('sys_user_role', ['sys_user_role.name'])) {
+        rtChunked('sys_user_role', 'sys_idIN', rtNamed, '', 'sys_id,name')
+    }
+
+    // the roles an allow create/write ACL on sys_user_has_role names,
+    // admin and security_admin left out: read, never listed
+    var rtAllow = {}
+    for (var rt5 = 0; rt5 < rtCw.length; rt5++) {
+        var rtDeny = rtVal(rtCw[rt5].decision_type).indexOf('deny') === 0
+        var rtPrimary = rtTableOf(rtVal(rtCw[rt5].name)) === RT_T[0]
+        if (rtPrimary && !rtDeny) {
+            rtAllow[rtVal(rtCw[rt5].sys_id)] = true
+        }
+    }
+    var rtDelegRows = []
+    for (var rt6 = 0; rt6 < rtRoles.length; rt6++) {
+        if (rtAllow[rtVal(rtRoles[rt6].sys_security_acl)]) {
+            rtDelegRows.push(rtRoles[rt6])
+        }
+    }
+    var rtDelegAll = rtIds(rtDelegRows, 'sys_user_role')
+    var rtDeleg = []
+    for (var rt7 = 0; rt7 < rtDelegAll.length; rt7++) {
+        if (rtDelegAll[rt7] !== rtAdmin && rtDelegAll[rt7] !== rtSec) {
+            rtDeleg.push(rtDelegAll[rt7])
+        }
+    }
+
+    // the holders: active users only, on both reads
+    var RT_HOLD = ['sys_user_has_role.role', 'sys_user_has_role.state',
+        'sys_user_has_role.user', 'sys_user.active']
+    var RT_ACTIVE = '^state=active^user.active=true'
+    if (rtAdmin && rtOk('sys_user_has_role', RT_HOLD)) {
+        checkRead('sys_user_has_role', 'role=' + rtAdmin + RT_ACTIVE,
+            'user,role')
+    }
+    if (rtDeleg.length && rtOk('sys_user_has_role', RT_HOLD)) {
+        rtChunked('sys_user_has_role', 'roleIN', rtDeleg, RT_ACTIVE,
+            'user,user.user_name,role,inherited')
+    }
+    var rtGroups = null
+    if (rtAdmin && rtOk('sys_group_has_role', ['sys_group_has_role.role'])) {
+        rtGroups = checkRead('sys_group_has_role', 'role=' + rtAdmin,
+            'group,role')
+        if (rtGroups !== null && rtGroups.length < checkTotal) {
+            rtGroups = null
+        }
+    }
+
+    // the tables that are targets on this instance
+    var rtLive = {}
+    rtLive[RT_T[0]] = true
+    if (rtAdmin && rtGroups !== null && rtGroups.length > 0) {
+        rtLive.sys_group_has_role = true
+        rtLive.sys_user_grmember = true
+    }
+    for (var rt8 = 0; rtAdmin && rtContains !== null
+        && rt8 < rtContains.length; rt8++) {
+        if (rtVal(rtContains[rt8].contains) === rtAdmin) {
+            rtLive.sys_user_role_contains = true
+        }
+    }
+    var RT_OP_F = 'sys_id,name,http_method,requires_acl_authorization,'
+    RT_OP_F += 'web_service_definition,web_service_definition.name,'
+    RT_OP_F += RT_ORIGIN
+    var rtIncRows = []
+    for (var rt9 = 0; rt9 < RT_T.length; rt9++) {
+        if (!rtLive[RT_T[rt9]]) {
+            continue
+        }
+        if (rtOk('sys_script_include', ['sys_script_include.client_callable',
+            'sys_script_include.active', 'sys_script_include.script'])) {
+            var rtInc = checkRead('sys_script_include',
+                'client_callable=true^active=true^scriptLIKE' + RT_T[rt9],
+                'sys_id,name,api_name,' + RT_ORIGIN)
+            if (rtInc !== null) {
+                rtIncRows = rtIncRows.concat(rtInc)
+            }
+            // the ids whose script names the table as a whole string
+            // (the name closed by a quote): a longer table name is not it
+            checkRead('sys_script_include',
+                'client_callable=true^active=true^scriptLIKE' + RT_T[rt9]
+                + "'^ORscriptLIKE" + RT_T[rt9] + '"', 'sys_id')
+        }
+        if (rtOk('sys_ws_operation', ['sys_ws_operation.active',
+            'sys_ws_operation.operation_script'])) {
+            checkRead('sys_ws_operation',
+                'active=true^operation_scriptLIKE' + RT_T[rt9], RT_OP_F)
+            checkRead('sys_ws_operation',
+                'active=true^operation_scriptLIKE' + RT_T[rt9]
+                + "'^ORoperation_scriptLIKE" + RT_T[rt9] + '"', 'sys_id')
+        }
+    }
+
+    // which creators of the global-package ACLs and script includes read
+    // above are users on this instance: the user name and nothing else.
+    // A name that carries a query delimiter is never placed in a query.
+    var rtMade = rtCw.concat(rtIncRows)
+    var rtBy = {}
+    var rtNames = []
+    for (var rt10 = 0; rt10 < rtMade.length; rt10++) {
+        var rtWho = rtVal(rtMade[rt10].sys_created_by)
+        rtWho = rtWho.replace(/^\s+|\s+$/g, '')
+        if (rtVal(rtMade[rt10].sys_package) === 'global' && rtWho
+            && /^[^^,=]+$/.test(rtWho) && !rtBy[':' + rtWho]) {
+            rtBy[':' + rtWho] = true
+            rtNames.push(rtWho)
+        }
+    }
+    rtNames.sort()
+    if (rtNames.length && rtOk('sys_user', ['sys_user.user_name'])) {
+        rtChunked('sys_user', 'user_nameIN', rtNames,
+            '^user_nameISNOTEMPTY', 'user_name')
     }
 
     // --- The transaction log (pack 1.4.6) ----------------------------------
