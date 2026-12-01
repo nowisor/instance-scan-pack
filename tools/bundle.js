@@ -1,6 +1,6 @@
 // Read-only: safe for production use
 //
-// nowisor bundle tool v2.5.0 - emits nowisor-scan-bundle schema 2
+// nowisor bundle tool v2.6.0 - emits nowisor-scan-bundle schema 2
 // Paste-into-Background-Script offline mode: no connection, no credentials.
 //
 // The fifth install-free sensor in tools/. Performs, inside your instance,
@@ -67,13 +67,21 @@
 // rules it read refer to by id.
 // Since pack 1.4.8, what can grant a role: the create and write ACLs on the
 // four role-grant tables (name, operation, decision type, origin, whether
-// each has a script or a condition - never the script or condition text),
+// each has a script or a condition - in these reads,
+// never the script or condition text),
 // the roles those ACLs name, the user names of the active users who hold
 // such a role, the groups that hold admin, which roles contain which, and
 // the client-callable script includes and scripted REST operations whose
 // script names one of those tables or a longer name that contains it
 // (name and origin, and which of them name the table itself - never the
 // script).
+// Since pack 1.4.9, also the groups that hold security_admin, and - by
+// id only - which of those ACLs have a script, and which have a script
+// that is exactly a constant false (and which have none). In these four
+// reads the script is in the query's condition and is not read out. The
+// file as a whole does carry ACL script text (above): the ACL checks read it.
+// An id the instance returns goes into a later query only when it is a
+// sys_id.
 // For those ACLs, script includes and operations, the user name of the
 // record's creator, which the origin rule takes as one of its inputs. For
 // the ACLs and script includes in the global package, whether that creator
@@ -144,8 +152,8 @@
     // recorded as not read, and the check it feeds is not assessed. ON: they
     // are made last, so the time cap stops nothing else.
     var READ_TRANSACTION_LOG = false
-    var PACK_VERSION = '1.4.8'
-    var TOOL_VERSION = '2.5.0'
+    var PACK_VERSION = '1.4.9'
+    var TOOL_VERSION = '2.6.0'
     var SEPARATOR = '---NOWISOR_BUNDLE---'
     var END_SEPARATOR = '---NOWISOR_BUNDLE_END---'
     // Schema 2 prints one section per line. A read longer than this goes on
@@ -1081,11 +1089,6 @@
         sysparm_fields: 'harc_name,risk_score,score_impact,compliance_status',
         sysparm_limit: '500'
     }, true)
-    table('sys_security_acl', {
-        sysparm_query: 'active=true^scriptISNOTEMPTY^scriptCONTAINSreturn true',
-        sysparm_fields: 'name,operation,script',
-        sysparm_limit: '200'
-    })
     // admin role holders
     table('sys_user_has_role', {
         sysparm_query: ADMIN_Q,
@@ -1906,12 +1909,17 @@
         return v === undefined || v === null ? '' : String(v)
     }
 
+    // an id the instance returns goes into a later query only when it is
+    // a sys_id: any other value could carry a query separator. The app
+    // holds its own reads to the same rule (lib/routes-to-admin/read-set.js
+    // RTA_SYS_ID), so the two paths send the same id lists.
+    var RT_SYS_ID = /^[0-9a-f]{32}$/
     function rtIds(rows, field) {
         var seen = {}
         var out = []
         for (var i = 0; i < rows.length; i++) {
             var id = rtVal(rows[i][field])
-            if (id && !seen[id]) {
+            if (id && RT_SYS_ID.test(id) && !seen[id]) {
                 seen[id] = true
                 out.push(id)
             }
@@ -2047,6 +2055,27 @@
         checkRead('sys_security_acl',
             'active=true^' + RT_NAME + '^conditionISNOTEMPTY', 'sys_id')
     }
+    // which of them have a script that can never grant: four reads of
+    // ids only, the script in the predicate. No script text is read.
+    // The spellings and the control value are the app's
+    // (lib/routes-to-admin/read-set.js): the app classifies from the ids.
+    var RT_SCRIPT = ['sys_security_acl.active', 'sys_security_acl.name',
+        'sys_security_acl.advanced', 'sys_security_acl.script']
+    if (rtOk('sys_security_acl', RT_SCRIPT)) {
+        checkRead('sys_security_acl', 'active=true^' + RT_NAME
+            + '^advanced=true^scriptINanswer = false;,answer=false;,'
+            + 'answer = false,answer=false', 'sys_id')
+        checkRead('sys_security_acl', 'active=true^' + RT_NAME
+            + '^advanced=true^scriptISNOTEMPTY', 'sys_id')
+        checkRead('sys_security_acl', 'active=true^' + RT_NAME
+            + '^advanced=true^scriptISEMPTY', 'sys_id')
+    }
+    if (rtOk('sys_security_acl', ['sys_security_acl.active',
+        'sys_security_acl.name', 'sys_security_acl.script'])) {
+        checkRead('sys_security_acl', 'active=true^' + RT_NAME
+            + '^scriptINnowisor-control-'
+            + '9f4c2e7a1b6d4083a5e2c7f09b3d6e18', 'sys_id')
+    }
     var rtContains = null
     if (rtOk('sys_user_role_contains', ['sys_user_role_contains.role',
         'sys_user_role_contains.contains'])) {
@@ -2125,6 +2154,10 @@
         if (rtGroups !== null && rtGroups.length < checkTotal) {
             rtGroups = null
         }
+    }
+    // the groups that hold security_admin: read, and decides no target
+    if (rtSec && rtOk('sys_group_has_role', ['sys_group_has_role.role'])) {
+        checkRead('sys_group_has_role', 'role=' + rtSec, 'group,role')
     }
 
     // the tables that are targets on this instance
