@@ -1,6 +1,6 @@
 // Read-only: safe for production use
 //
-// nowisor bundle tool v2.6.0 - emits nowisor-scan-bundle schema 2
+// nowisor bundle tool v2.6.1 - emits nowisor-scan-bundle schema 2
 // Paste-into-Background-Script offline mode: no connection, no credentials.
 //
 // The fifth install-free sensor in tools/. Performs, inside your instance,
@@ -152,8 +152,8 @@
     // recorded as not read, and the check it feeds is not assessed. ON: they
     // are made last, so the time cap stops nothing else.
     var READ_TRANSACTION_LOG = false
-    var PACK_VERSION = '1.4.10'
-    var TOOL_VERSION = '2.6.0'
+    var PACK_VERSION = '1.4.11'
+    var TOOL_VERSION = '2.6.1'
     var SEPARATOR = '---NOWISOR_BUNDLE---'
     var END_SEPARATOR = '---NOWISOR_BUNDLE_END---'
     // Schema 2 prints one section per line. A read longer than this goes on
@@ -697,76 +697,6 @@
         return c === 'INSUFFICIENT_PERMISSIONS' || c === 'SN_API_ERROR:404'
     }
 
-    function sortedIds(rows) {
-        var ids = []
-        for (var i = 0; i < rows.length; i++) {
-            var id = rows[i].sys_id
-            if (id) {
-                ids.push(String(id))
-            }
-        }
-        ids.sort()
-        return ids
-    }
-
-    function roleGated(rows) {
-        var ids = sortedIds(rows)
-        for (var i = 0; i < ids.length; i += 100) {
-            var chunk = ids.slice(i, i + 100)
-            table('sys_security_acl_role', {
-                sysparm_query: 'sys_security_aclIN' + chunk.join(','),
-                sysparm_fields: 'sys_security_acl',
-                sysparm_limit: '5000'
-            })
-        }
-    }
-
-    function nameOr(names) {
-        var parts = []
-        for (var i = 0; i < names.length; i++) {
-            parts.push('name=' + names[i])
-        }
-        return parts.join('^OR')
-    }
-
-    // --- The collector's reads (lib/sn-client.js collectSnapshot) ------------
-    var HARDENING = ['glide.script.use.sandbox', 'glide.security.use_csrf_token']
-    HARDENING.push('glide.basicauth.required.scriptedprocessor')
-    HARDENING.push('glide.ui.session_timeout')
-    HARDENING.push('glide.security.strict_elevate_privilege')
-    HARDENING.push('glide.ui.secure_cookies')
-    HARDENING.push('glide.security.file.mime_type.validation')
-    HARDENING.push('glide.attachment.role')
-
-    var SESSION = ['glide.ui.session_timeout', 'glide.authenticate.multifactor']
-    SESSION.push('glide.authenticate.external')
-    SESSION.push('glide.authenticate.multisso.enabled')
-
-    var ENC_PLUGINS = ['com.glide.encryption.core', 'com.snc.db_encryption']
-    ENC_PLUGINS.push('com.glide.column_encryption')
-
-    var API_AUTH = ['api', 'soap', 'scriptedprocessor', 'jsonv2', 'csv', 'excel']
-    API_AUTH.push('importprocessor')
-    API_AUTH.push('pdf')
-    API_AUTH.push('rss')
-    API_AUTH.push('schema')
-    API_AUTH.push('unl')
-    API_AUTH.push('wsdl')
-    API_AUTH.push('xml')
-    API_AUTH.push('xsd')
-    API_AUTH.push('xmloutputprocessor')
-    API_AUTH.push('databrokerrestapiprocessor')
-    for (var a = 0; a < API_AUTH.length; a++) {
-        API_AUTH[a] = 'glide.basicauth.required.' + API_AUTH[a]
-    }
-
-
-    var LIKE_PATTERNS = ['eval(', 'new Function(', 'GlideEvaluator']
-    LIKE_PATTERNS.push('GlideScopedEvaluator')
-
-    var ADMIN_Q = 'role.name=admin^state=active^user.active=true'
-    var SECADMIN_Q = 'role.name=security_admin^state=active^user.active=true'
-
     // --- The session (pack 1.4.7) ---------------------------------------------
     // Before any read: what the session running this script may see. None of
     // it is a recorded read - a role check, the name of the
@@ -912,808 +842,1344 @@
     }
     current.ms += new Date().getTime() - sessionStart
 
-    // --- The tenant reading (lib/ncf/tenant-schema-extractor.js) ------------
-    // First, as a connected scan reads it (R-VER-7): it verifies every rule
-    // identifier, so a run the time cap stops later keeps the checks whose
-    // reads it made (pack 1.3.12).
-    section('reading')
-    var TARGET_TABLES = ['sys_security_acl', 'sys_security_acl_role']
-    TARGET_TABLES.push('sys_user', 'sys_user_has_role', 'sys_user_group')
-    TARGET_TABLES.push('sys_user_grmember', 'sys_group_has_role')
-    TARGET_TABLES.push('sys_properties', 'sys_script', 'sys_script_include')
-    TARGET_TABLES.push('sys_script_fix', 'sys_script_client', 'sysauto_script')
-    TARGET_TABLES.push('sys_trigger', 'oauth_entity', 'oauth_credential')
-    TARGET_TABLES.push('oauth_entity_profile', 'oauth_entity_scope')
-    TARGET_TABLES.push('sys_ws_definition', 'sys_ws_operation', 'sys_hub_flow')
-    TARGET_TABLES.push('sys_processor', 'discovery_credentials', 'sa_credential')
-    TARGET_TABLES.push('sys_plugins', 'v_plugin', 'sys_attachment', 'sys_email')
-    TARGET_TABLES.push('sys_email_account', 'sys_db_object', 'sys_dictionary')
-    TARGET_TABLES.push('sys_documentation', 'sysevent_email_action')
-    TARGET_TABLES.push('sysevent_register', 'sys_auth_profile')
-    TARGET_TABLES.push('sys_certificate', 'sys_rest_message')
-    TARGET_TABLES.push('sys_rest_message_fn', 'sso_saml2_configuration')
-    TARGET_TABLES.push('sys_impersonation_log')
 
-    var idq = 'name=glide.buildtag.last^ORname=glide.buildtag'
-    idq += '^ORname=instance_id^ORname=instance_name'
-    var ident = named(table('sys_properties', {
-        sysparm_query: idq,
-        sysparm_fields: 'name,value',
-        sysparm_limit: '10'
-    }, true), 10)
-    var gotTag = false
-    var gotId = false
-    if (!ident.error) {
-        for (var n = 0; n < ident.result.length; n++) {
-            var ir = ident.result[n]
-            if (ir.name === 'glide.buildtag.last' && ir.value) {
-                gotTag = true
+    // --- The read plan -----------------------------------------------------------
+    // GENERATED from tools/bundle-src/read-plan.json: every read this script
+    // makes and records, in order. Edit the JSON and rebuild, never this text.
+    var PLAN = {
+      plan_schema: 1,
+      consts: {
+        ORIGIN: 'sys_package,sys_package.name,sys_package.sys_class_name,sys_policy,sys_cre'
+            + 'ated_on',
+        ADMIN_Q: 'role.name=admin^state=active^user.active=true',
+        SECADMIN_Q: 'role.name=security_admin^state=active^user.active=true',
+        TARGET_TABLES: [
+          'sys_security_acl', 'sys_security_acl_role', 'sys_user', 'sys_user_has_role',
+          'sys_user_group', 'sys_user_grmember', 'sys_group_has_role', 'sys_properties',
+          'sys_script', 'sys_script_include', 'sys_script_fix', 'sys_script_client',
+          'sysauto_script', 'sys_trigger', 'oauth_entity', 'oauth_credential',
+          'oauth_entity_profile', 'oauth_entity_scope', 'sys_ws_definition',
+          'sys_ws_operation', 'sys_hub_flow', 'sys_processor', 'discovery_credentials',
+          'sa_credential', 'sys_plugins', 'v_plugin', 'sys_attachment', 'sys_email',
+          'sys_email_account', 'sys_db_object', 'sys_dictionary', 'sys_documentation',
+          'sysevent_email_action', 'sysevent_register', 'sys_auth_profile',
+          'sys_certificate', 'sys_rest_message', 'sys_rest_message_fn',
+          'sso_saml2_configuration', 'sys_impersonation_log'
+        ],
+        INVENTORY: [
+          { table: 'sys_scope', fields: 'name,version,active,scope,sys_id,private,vendor' },
+          { table: 'sys_store_app', fields: 'name,version,active,scope,sys_id' }
+        ],
+        AI_TERMS: 'nameLIKENow Assist^ORnameLIKEGenerative AI^ORnameLIKEAI Agent^ORnameLIKE'
+            + 'Control Tower^ORnameLIKEBuild Agent',
+        LIKE_PATTERNS: ['eval(', 'new Function(', 'GlideEvaluator', 'GlideScopedEvaluator'],
+        AI_READS: [
+          {
+            table: 'sn_aia_agent',
+            fields: 'sys_id,name,internal_name,agent_type,channel,record_type,role,instruct'
+                + 'ions,extends,parent,external_agent_configuration,sys_package,sys_package'
+                + '.name,sys_package.sys_class_name,sys_policy,sys_created_on'
+          },
+          {
+            table: 'sn_aia_agent_config',
+            fields: 'sys_id,agent,active,public,run_as_user,specialist_enabled'
+          },
+          {
+            table: 'sn_aia_tool',
+            fields: 'sys_id,name,type,record_type,active,target_document_table,sys_package,'
+                + 'sys_package.name,sys_package.sys_class_name,sys_policy,sys_created_on'
+          },
+          {
+            table: 'sn_aia_agent_tool_m2m',
+            fields: 'sys_id,agent,tool,active,execution_mode,max_auto_executions,inputs'
+          },
+          {
+            table: 'sn_aia_team',
+            fields: 'sys_id,name,sys_package,sys_package.name,sys_package.sys_class_name,sy'
+                + 's_policy,sys_created_on'
+          },
+          { table: 'sn_aia_team_member', fields: 'sys_id,team,agent' },
+          {
+            table: 'sn_aia_usecase',
+            fields: 'sys_id,name,internal_name,execution_mode,team,record_type,sys_package,'
+                + 'sys_package.name,sys_package.sys_class_name,sys_policy,sys_created_on'
+          },
+          {
+            table: 'sn_aia_trigger_configuration',
+            fields: 'sys_id,usecase,active,run_as_user,channel,enable_discovery,usecase_dis'
+                + 'covery,target_table'
+          },
+          {
+            table: 'sn_mcp_server_registry',
+            fields: 'sys_id,name,label,source,status,sys_package,sys_package.name,sys_packa'
+                + 'ge.sys_class_name,sys_policy,sys_created_on'
+          },
+          {
+            table: 'sn_mcp_tool_definition',
+            fields: 'sys_id,name,active,source,category,sys_package,sys_package.name,sys_pa'
+                + 'ckage.sys_class_name,sys_policy,sys_created_on'
+          },
+          {
+            table: 'sn_mcp_server_tool_definition_assoc',
+            fields: 'sys_id,mcp_server,tool_definition,enabled,visibility'
+          },
+          { table: 'sn_mcp_server', fields: 'sys_id,name,connection_alias' },
+          { table: 'sn_mcp_server_tool', fields: 'sys_id,name,mcp_server' },
+          {
+            table: 'sn_aia_external_agent_provider',
+            fields: 'sys_id,name,is_secondary,version'
+          },
+          {
+            table: 'sn_aia_external_agent_configuration',
+            fields: 'sys_id,name,external_agent_provider,synchronous'
+          },
+          {
+            table: 'sn_ai_sp_threat_analysis_config',
+            fields: 'sys_id,active,sample_size,analysis_type'
+          }
+        ],
+        AI_IDENTITY_READS: [
+          {
+            table: 'sys_user', query: 'identity_typeINai_agent,machine',
+            fields: 'sys_id,user_name,identity_type,active'
+          },
+          {
+            table: 'sys_user_has_role',
+            query: 'user.identity_typeINai_agent,machine^role.nameINadmin,security_admin^st'
+                + 'ate=active',
+            fields: 'sys_id,user,role.name'
+          }
+        ],
+        AI_COUNT_ONLY: [
+          'auth_server_connection_tool_scan_job', 'auth_server_connection_tool_scan_result',
+          'mcp_auth_scopes', 'np$sys_generative_ai_model_config',
+          'sn_ai_governance_ai_asset_virtual', 'sn_ai_governance_ai_configurations_virtual',
+          'sn_ai_governance_asset_metadata_fields',
+          'sn_ai_governance_asset_metadata_staging', 'sn_ai_governance_asset_semantic_tag',
+          'sn_ai_governance_asset_state_lifecycle_mapping',
+          'sn_ai_governance_enrichment_field_strategy_m2m',
+          'sn_ai_governance_enrichment_recommendation',
+          'sn_ai_governance_enrichment_strategy',
+          'sn_ai_governance_enrichment_target_field', 'sn_ai_governance_enrichment_task',
+          'sn_ai_governance_m2m_asset_detail_semantic_tag',
+          'sn_ai_governance_reconcile_duplicate_task',
+          'sn_ai_governance_reconcile_duplicate_task_detail',
+          'sn_ai_governance_st_related_variants', 'sn_ai_sp_asset_security_task',
+          'sn_awh_mcp_client_integration', 'sn_awh_mcp_otel_gaic_log', 'sn_awh_mcp_policy',
+          'sn_awh_mcp_policy_attributes', 'sn_awh_mcp_policy_mapping',
+          'sn_awh_mcp_policy_type', 'sn_awh_st_mcp_tools_view',
+          'st_awh_mcp_otel_mcp_servers', 'st_awh_mcp_otel_mcp_tools',
+          'alm_ai_digital_asset', 'auth_server_connection', 'oauth_entity_scope',
+          'sys_agent_access_permission_set_configuration',
+          'sys_agent_access_role_configuration', 'sys_agent_access_role_mapping'
+        ],
+        AI_TABLES: [
+          'alm_ai_digital_asset', 'auth_server_connection',
+          'auth_server_connection_tool_scan_job', 'auth_server_connection_tool_scan_result',
+          'mcp_auth_scopes', 'np$sys_generative_ai_model_config', 'oauth_entity_scope',
+          'sn_ai_governance_ai_asset_virtual', 'sn_ai_governance_ai_configurations_virtual',
+          'sn_ai_governance_asset_metadata_fields',
+          'sn_ai_governance_asset_metadata_staging', 'sn_ai_governance_asset_semantic_tag',
+          'sn_ai_governance_asset_state_lifecycle_mapping',
+          'sn_ai_governance_enrichment_field_strategy_m2m',
+          'sn_ai_governance_enrichment_recommendation',
+          'sn_ai_governance_enrichment_strategy',
+          'sn_ai_governance_enrichment_target_field', 'sn_ai_governance_enrichment_task',
+          'sn_ai_governance_m2m_asset_detail_semantic_tag',
+          'sn_ai_governance_reconcile_duplicate_task',
+          'sn_ai_governance_reconcile_duplicate_task_detail',
+          'sn_ai_governance_st_related_variants', 'sn_ai_sp_asset_security_task',
+          'sn_ai_sp_threat_analysis_config', 'sn_aia_agent', 'sn_aia_agent_config',
+          'sn_aia_agent_tool_m2m', 'sn_aia_external_agent_configuration',
+          'sn_aia_external_agent_provider', 'sn_aia_team', 'sn_aia_team_member',
+          'sn_aia_tool', 'sn_aia_trigger_configuration', 'sn_aia_usecase',
+          'sn_awh_mcp_client_integration', 'sn_awh_mcp_otel_gaic_log', 'sn_awh_mcp_policy',
+          'sn_awh_mcp_policy_attributes', 'sn_awh_mcp_policy_mapping',
+          'sn_awh_mcp_policy_type', 'sn_awh_st_mcp_tools_view', 'sn_mcp_server',
+          'sn_mcp_server_registry', 'sn_mcp_server_tool',
+          'sn_mcp_server_tool_definition_assoc', 'sn_mcp_tool_definition',
+          'st_awh_mcp_otel_mcp_servers', 'st_awh_mcp_otel_mcp_tools',
+          'sys_agent_access_permission_set_configuration',
+          'sys_agent_access_role_configuration', 'sys_agent_access_role_mapping'
+        ],
+        ISC_FIELDS: [
+          {
+            table: 'scan_result',
+            fields: 'number,state,scan_type,finding_count,execution_time'
+          },
+          { table: 'scan_check', fields: 'name,active,category,priority' },
+          { table: 'scan_finding', fields: 'result,check,muted' },
+          { table: 'scan_check_execution', fields: 'result,check' },
+          { table: 'scan_score', fields: 'result,category,score' },
+          {
+            table: 'sn_vsc_hardening_compliance_scores',
+            fields: 'harc_score,harc_compliant,harc_collected'
+          },
+          { table: 'sn_vsc_instance_hardening_settings', fields: 'compliance_status' }
+        ],
+        ISC_TABLES: [
+          'scan_result', 'scan_check', 'scan_finding', 'scan_check_execution', 'scan_score',
+          'sn_vsc_hardening_compliance_scores', 'sn_vsc_instance_hardening_settings'
+        ],
+        ISC_ELEMENTS: [
+          'number', 'state', 'scan_type', 'finding_count', 'execution_time', 'name',
+          'active', 'category', 'priority', 'result', 'check', 'muted', 'score',
+          'harc_score', 'harc_compliant', 'harc_collected', 'compliance_status'
+        ],
+        ISC_CORE: ['scan_result', 'scan_check', 'scan_finding', 'scan_check_execution'],
+        ISC_HARDENING: [
+          'sn_vsc_hardening_compliance_scores', 'sn_vsc_instance_hardening_settings'
+        ],
+        ISC_SCORE: ['scan_score'],
+        RT_TARGETS: [
+          'sys_user_has_role', 'sys_group_has_role', 'sys_user_grmember',
+          'sys_user_role_contains'
+        ],
+        RT_NAME: 'nameINsys_user_has_role,sys_group_has_role,sys_user_grmember,sys_user_rol'
+            + 'e_contains^ORnameSTARTSWITHsys_user_has_role.^ORnameSTARTSWITHsys_group_has_'
+            + 'role.^ORnameSTARTSWITHsys_user_grmember.^ORnameSTARTSWITHsys_user_role_conta'
+            + 'ins.',
+        RT_ORIGIN: 'sys_package,sys_package.name,sys_package.sys_class_name,sys_policy,sys_'
+            + 'created_on,sys_created_by'
+      },
+      values: [
+        { name: 'identityIncomplete', fn: 'identityIncomplete', from: ['ident'] },
+        { name: 'tablesFound', fn: 'namesSorted', from: ['tableRows'] },
+        { name: 'candIds', fn: 'idsSorted', from: ['cand'] },
+        { name: 'since90', fn: 'ninetyDaysBefore', from: ['@captured_ms'] },
+        { name: 'wsAdmins', fn: 'webServiceOnlyAdmins', from: ['wsa'] },
+        { name: 'postureRefused', fn: 'bothRefused', from: ['cand', 'hard'] },
+        { name: 'hasAgentTable', fn: 'namesAgentTable', from: ['dbo'] },
+        { name: 'typedTables', fn: 'tableNamesSorted', from: ['typed'] },
+        { name: 'scriptedIds', fn: 'idsSorted', from: ['scripted'] },
+        { name: 'piiReadIds', fn: 'idsSorted', from: ['piiRead'] },
+        { name: 'userHasDomain', fn: 'hasActiveAndDomain', from: ['domainRows'] },
+        { name: 'aiHave', fn: 'namesAsText', from: ['aiPresence'] },
+        { name: 'iscNotAbsent', fn: 'scopeNotAbsent', from: ['iscScope'] },
+        {
+          name: 'iscHardeningConfirmed', fn: 'columnsConfirmed',
+          from: ['iscDict', 'ISC_FIELDS', 'ISC_HARDENING']
+        },
+        {
+          name: 'iscCoreConfirmed', fn: 'columnsConfirmed',
+          from: ['iscDict', 'ISC_FIELDS', 'ISC_CORE']
+        },
+        {
+          name: 'iscScoreConfirmed', fn: 'columnsConfirmed',
+          from: ['iscDict', 'ISC_FIELDS', 'ISC_SCORE']
+        },
+        { name: 'iscScanId', fn: 'newestCompleteScan', from: ['iscResults'] },
+        { name: 'rtConfirmed', fn: 'tablesAndColumns', from: ['rtTables', 'rtFields'] },
+        { name: 'rtAdmin', fn: 'theOneRoleId', from: ['rtAdminRef'] },
+        { name: 'rtSecHeldByNobody', fn: 'readAndEmpty', from: ['rtSecRef'] },
+        {
+          name: 'rtSec', fn: 'roleIdOrFallback',
+          from: ['rtSecRef', 'rtFallback', '@counted.sys_security_acl_role']
+        },
+        { name: 'rtAclFields', fn: 'aclColumns', from: ['rtConfirmed', 'RT_ORIGIN'] },
+        { name: 'rtWriteAcls', fn: 'createAndWriteAcls', from: ['rtAcls', 'RT_TARGETS'] },
+        { name: 'rtAclIds', fn: 'rowIds', from: ['rtWriteAcls'] },
+        { name: 'rtNamedRoles', fn: 'roleIdsNamed', from: ['rtRoleRows'] },
+        {
+          name: 'rtDeleg', fn: 'delegatingRoles',
+          from: ['rtWriteAcls', 'rtRoleRows', 'rtAdmin', 'rtSec', 'RT_TARGETS']
+        },
+        {
+          name: 'rtLive', fn: 'liveTargets',
+          from: ['rtAdmin', 'rtGroups', 'rtContains', 'RT_TARGETS']
+        },
+        { name: 'rtCreators', fn: 'globalCreators', from: ['rtWriteAcls', 'rtIncRows'] }
+      ],
+      confirmed: 'rtConfirmed',
+      aux_tables: {
+        session: [
+          'sys_properties', 'sys_plugins', 'sysauto_script', 'sys_rate_limit_rules',
+          'sys_upgrade_history'
+        ],
+        row_reader: ['sys_dictionary', 'sys_db_object'],
+        document: ['sys_security_operation']
+      },
+      steps: [
+        {
+          id: 'reading.identity', section: 'reading', kind: 'table',
+          table: 'sys_properties',
+          query: 'name=glide.buildtag.last^ORname=glide.buildtag^ORname=instance_id^ORname='
+              + 'instance_name',
+          fields: 'name,value', limit: 10, count: true, then: ['named'], bind: 'ident',
+          via: 'secure'
+        },
+        {
+          id: 'reading.stats_page', section: 'reading', kind: 'plain', table: '/stats.do',
+          when: { value: 'identityIncomplete' }
+        },
+        {
+          id: 'reading.tables', section: 'reading', kind: 'table', table: 'sys_db_object',
+          each: { over: 'TARGET_TABLES', chunk: 80, as: 'names' }, query: 'nameIN{names}',
+          fields: 'name,label,super_class,sys_scope', limit: 500,
+          bind: { name: 'tableRows', rule: 'joined' }, count: false, via: 'secure'
+        },
+        {
+          id: 'reading.columns', section: 'reading', kind: 'table', table: 'sys_dictionary',
+          each: { over: 'tablesFound', chunk: 40, as: 'names' },
+          query: 'nameIN{names}^element!=NULL',
+          fields: 'name,element,column_label,internal_type,max_length,mandatory,read_only,r'
+              + 'eference',
+          limit: 10000, count: false, via: 'secure'
+        },
+        {
+          id: 'reading.properties', section: 'reading', kind: 'table',
+          table: 'sys_properties', query: 'type!=password^type!=password2',
+          fields: 'name,value,type', limit: 5000,
+          page: { rule: 'walk', stop: 'short', max: 10 }, count: false, via: 'secure'
+        },
+        {
+          id: 'reading.inventory', section: 'reading',
+          each: { over: 'INVENTORY', as: 'inv' },
+          group: [
+            {
+              id: 'reading.inventory.count', section: 'reading', kind: 'stats',
+              table: '{inv.table}'
+            },
+            {
+              id: 'reading.inventory.rows', section: 'reading', kind: 'table',
+              table: '{inv.table}', fields: '{inv.fields}', limit: 2000,
+              page: { rule: 'walk', stop: 'empty', max: 50 }, count: false, via: 'secure'
             }
-            if (ir.name === 'glide.buildtag' && ir.value) {
-                gotTag = true
+          ]
+        },
+        {
+          id: 'reading.plugins', section: 'reading', kind: 'table', table: 'sys_plugins',
+          fields: 'sys_id,name,source,active,description,version', limit: 2000, count: true,
+          omit: ['description'], via: 'secure'
+        },
+        {
+          id: 'collector.hardening', section: 'collector', kind: 'table',
+          table: 'sys_properties',
+          query: 'name=glide.script.use.sandbox^ORname=glide.security.use_csrf_token^ORname'
+              + '=glide.basicauth.required.scriptedprocessor^ORname=glide.ui.session_timeou'
+              + 't^ORname=glide.security.strict_elevate_privilege^ORname=glide.ui.secure_co'
+              + 'okies^ORname=glide.security.file.mime_type.validation^ORname=glide.attachm'
+              + 'ent.role',
+          fields: 'name,value', limit: 50, count: true, then: ['named'], bind: 'hard',
+          via: 'secure'
+        },
+        {
+          id: 'collector.secret_named', section: 'collector', kind: 'table',
+          table: 'sys_properties', when: { ok: ['hard'] },
+          query: 'nameLIKEpassword^ORnameLIKEcredential^ORnameLIKEsecret^ORnameLIKEapi_key',
+          fields: 'name', limit: 1, count: true, via: 'secure'
+        },
+        {
+          id: 'collector.acl_summary', section: 'collector', kind: 'table',
+          table: 'sys_security_acl', query: 'active=true^conditionISEMPTY^scriptISEMPTY',
+          fields: 'sys_id,name,type,operation,{ORIGIN}', limit: 500, omit: ['type'],
+          bind: 'cand', count: false, via: 'secure'
+        },
+        {
+          id: 'collector.acl_summary_roles', section: 'collector', kind: 'table',
+          table: 'sys_security_acl_role', when: { rows: 'cand' },
+          each: { over: 'candIds', chunk: 100, as: 'ids' },
+          query: 'sys_security_aclIN{ids}', fields: 'sys_security_acl', limit: 5000,
+          count: false, via: 'secure'
+        },
+        {
+          id: 'collector.client_callable', section: 'collector', kind: 'table',
+          table: 'sys_script_include', query: 'client_callable=true^active=true',
+          fields: 'name,api_name,access', limit: 200, count: false, via: 'secure'
+        },
+        {
+          id: 'collector.business_rules', section: 'collector', kind: 'table',
+          table: 'sys_script', query: 'active=true', fields: 'sys_id', limit: 1,
+          count: true, via: 'secure'
+        },
+        {
+          id: 'collector.discovery_credentials', section: 'collector', kind: 'table',
+          table: 'discovery_credentials', fields: 'name,type,target_type', limit: 100,
+          count: false, via: 'secure'
+        },
+        {
+          id: 'collector.hardening_settings', section: 'collector', kind: 'table',
+          table: 'sn_vsc_instance_hardening_settings',
+          fields: 'harc_name,risk_score,score_impact,compliance_status', limit: 500,
+          count: true, via: 'secure'
+        },
+        {
+          id: 'collector.admins', section: 'collector', kind: 'table',
+          table: 'sys_user_has_role', query: '{ADMIN_Q}',
+          fields: 'user.user_name,user.last_login_time,user.name', limit: 500, count: false,
+          via: 'secure'
+        },
+        {
+          id: 'collector.security_admins', section: 'collector', kind: 'table',
+          table: 'sys_user_has_role', query: '{SECADMIN_Q}', fields: 'sys_id', limit: 1,
+          count: true, via: 'secure'
+        },
+        {
+          id: 'collector.admins_web_service_only', section: 'collector', kind: 'table',
+          table: 'sys_user_has_role', query: '{ADMIN_Q}',
+          fields: 'user.user_name,user.web_service_access_only', limit: 500, bind: 'wsa',
+          count: false, via: 'secure'
+        },
+        {
+          id: 'collector.oauth_entities', section: 'collector', kind: 'table',
+          table: 'oauth_entity', query: 'active=true',
+          fields: 'name,type,default_grant_type,inbound_grant_type,access_token_lifespan,re'
+              + 'fresh_token_lifespan',
+          limit: 100, count: false, via: 'secure'
+        },
+        {
+          id: 'collector.governance_admins', section: 'collector', kind: 'table',
+          table: 'sys_user_has_role', query: '{ADMIN_Q}',
+          fields: 'user.user_name,user.name', limit: 1000, bind: 'igA', count: false,
+          via: 'secure'
+        },
+        {
+          id: 'collector.governance_security_admins', section: 'collector', kind: 'table',
+          table: 'sys_user_has_role', query: '{SECADMIN_Q}',
+          fields: 'user.user_name,user.name,user.last_login_time', limit: 1000, bind: 'igS',
+          count: false, via: 'secure'
+        },
+        {
+          id: 'collector.governance_oauth', section: 'collector', kind: 'table',
+          table: 'oauth_entity', query: 'active=true',
+          fields: 'sys_id,name,type,access_token_lifespan,refresh_token_lifespan',
+          limit: 500, bind: 'igO', count: false, via: 'secure'
+        },
+        {
+          id: 'collector.governance_tokens', section: 'collector', kind: 'table',
+          table: 'oauth_credential', when: { ok: ['igA', 'igS', 'igO'] },
+          query: 'type=access_token^sys_created_on>={since90}', fields: 'peer',
+          limit: 10000, count: false, via: 'secure'
+        },
+        {
+          id: 'collector.mid_servers', section: 'collector', kind: 'table',
+          table: 'ecc_agent', query: 'status=Up',
+          fields: 'name,status,version,host_name,validated', limit: 50, count: false,
+          via: 'secure'
+        },
+        {
+          id: 'collector.import_set_tables', section: 'collector', kind: 'table',
+          table: 'sys_db_object', query: 'super_class.name=sys_import_set_row',
+          fields: 'name,label', limit: 200, count: false, via: 'secure'
+        },
+        {
+          id: 'collector.rest_apis', section: 'collector', kind: 'table',
+          table: 'sys_ws_definition', query: 'active=true',
+          fields: 'name,api_id,enforced,version,active,sys_scope.name', limit: 1000,
+          count: false, via: 'secure'
+        },
+        {
+          id: 'collector.plugins_active', section: 'collector', kind: 'table',
+          table: 'sys_plugins', query: 'active=active', fields: 'name,source', limit: 500,
+          count: false, via: 'secure'
+        },
+        {
+          id: 'collector.session_properties', section: 'collector', kind: 'table',
+          table: 'sys_properties',
+          query: 'name=glide.ui.session_timeout^ORname=glide.authenticate.multifactor^ORnam'
+              + 'e=glide.authenticate.external^ORname=glide.authenticate.multisso.enabled',
+          fields: 'name,value', limit: 10, count: true, then: ['named'], via: 'secure'
+        },
+        {
+          id: 'collector.api_auth_properties', section: 'collector', kind: 'table',
+          table: 'sys_properties',
+          query: 'name=glide.basicauth.required.api^ORname=glide.basicauth.required.soap^OR'
+              + 'name=glide.basicauth.required.scriptedprocessor^ORname=glide.basicauth.req'
+              + 'uired.jsonv2^ORname=glide.basicauth.required.csv^ORname=glide.basicauth.re'
+              + 'quired.excel^ORname=glide.basicauth.required.importprocessor^ORname=glide.'
+              + 'basicauth.required.pdf^ORname=glide.basicauth.required.rss^ORname=glide.ba'
+              + 'sicauth.required.schema^ORname=glide.basicauth.required.unl^ORname=glide.b'
+              + 'asicauth.required.wsdl^ORname=glide.basicauth.required.xml^ORname=glide.ba'
+              + 'sicauth.required.xsd^ORname=glide.basicauth.required.xmloutputprocessor^OR'
+              + 'name=glide.basicauth.required.databrokerrestapiprocessor',
+          fields: 'name,value', limit: 50, count: true, then: ['named'], via: 'secure'
+        },
+        {
+          id: 'collector.encryption_plugins', section: 'collector', kind: 'table',
+          table: 'sys_plugins',
+          query: 'sourceINcom.glide.encryption.core,com.snc.db_encryption,com.glide.column_'
+              + 'encryption',
+          fields: 'sys_id,name,source,active', limit: 20, count: true, bind: 'enc',
+          via: 'secure'
+        },
+        {
+          id: 'collector.encrypted_fields', section: 'collector', kind: 'table',
+          table: 'sys_dictionary', when: { ok: ['enc'] },
+          query: 'internal_type=encrypted_text^ORinternal_type=password2', fields: 'sys_id',
+          limit: 1, count: true, via: 'secure'
+        },
+        {
+          id: 'collector.rate_limit_rules', section: 'collector', kind: 'table',
+          table: 'sys_rate_limit_rules', query: 'active=true', fields: 'name,sys_id',
+          limit: 25, count: true, via: 'secure'
+        },
+        {
+          id: 'collector.user_probe', section: 'collector', kind: 'table',
+          table: 'sys_user', when: { value: 'postureRefused' }, fields: 'sys_id', limit: 1,
+          count: false, via: 'secure'
+        },
+        {
+          id: 'check_reads.rest_operations', section: 'check_reads', kind: 'table',
+          table: 'sys_ws_operation', query: 'active=true^requires_acl_authorization=false',
+          fields: 'sys_id,name,http_method,operation_uri,relative_path,requires_acl_authori'
+              + 'zation,requires_authentication,enforce_acl,sys_policy,sys_created_on,sys_p'
+              + 'ackage,sys_package.name,sys_package.sys_class_name,web_service_definition,'
+              + 'web_service_definition.name,web_service_definition.namespace,web_service_d'
+              + 'efinition.active',
+          limit: 1000, count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.rest_operations_private', section: 'check_reads', kind: 'table',
+          table: 'sys_ws_operation',
+          query: 'active=true^requires_acl_authorization=false^sys_package.ref_sys_scope.pr'
+              + 'ivate=true',
+          fields: 'sys_id', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.rest_operations_not_private', section: 'check_reads',
+          kind: 'table', table: 'sys_ws_operation',
+          query: 'active=true^requires_acl_authorization=false^sys_package.ref_sys_scope.pr'
+              + 'ivate=false',
+          fields: 'sys_id', limit: 1, count: true, via: 'plain'
+        },
+        {
+          id: 'check_reads.reader_app', section: 'check_reads', kind: 'table',
+          table: 'sys_db_object', query: 'name=x_nowisor_vsme_health',
+          fields: 'name,sys_package', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.upgrade_history', section: 'check_reads', kind: 'table',
+          table: 'sys_upgrade_history', query: 'upgrade_startedISNOTEMPTY',
+          fields: 'upgrade_started,upgrade_finished', limit: 1000, count: true,
+          via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.secret_columns', section: 'check_reads', kind: 'table',
+          table: 'sys_dictionary',
+          query: 'elementLIKEpassword^ORelementLIKEsecret^ORelementLIKEtoken^ORelementLIKEk'
+              + 'ey^ORelementLIKEcredential^ORcolumn_labelLIKEpassword^ORcolumn_labelLIKEse'
+              + 'cret^ORcolumn_labelLIKEtoken^internal_typeINstring,string_full_utf8,html,t'
+              + 'ranslated_text',
+          fields: 'name,element,column_label,internal_type,sys_scope', limit: 1000,
+          count: true, via: 'plain', page: { rule: 'check', max: 50 }, bind: 'typed'
+        },
+        {
+          id: 'check_reads.secret_column_tables', section: 'check_reads', kind: 'table',
+          table: 'sys_db_object', when: { complete: 'typed' },
+          each: { over: 'typedTables', chunk: 100, as: 'names' },
+          query: 'nameIN{names}^ORDERBYsys_id', fields: 'name,sys_scope,{ORIGIN}',
+          limit: 1000, count: true, via: 'plain',
+          bind: { name: 'typedOrigin', rule: 'joined' }
+        },
+        {
+          id: 'check_reads.secret_column_tables_state', section: 'check_reads',
+          kind: 'fact', fact: 'dictTableOrigin', from: ['typed', 'typedOrigin']
+        },
+        {
+          id: 'check_reads.injection_patterns', section: 'check_reads', kind: 'table',
+          table: 'sys_script_include', each: { over: 'LIKE_PATTERNS', as: 'pattern' },
+          query: 'client_callable=true^active=true^scriptLIKE{pattern}',
+          fields: 'sys_id,name,api_name,{ORIGIN}', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.scheduled_run_as', section: 'check_reads', kind: 'table',
+          table: 'sysauto_script', query: 'run_asISNOTEMPTY',
+          fields: 'name,run_as,run_as.user_name,active,{ORIGIN}', limit: 1000, count: true,
+          via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.knowledge_bases', section: 'check_reads', kind: 'table',
+          table: 'kb_knowledge_base', query: 'active=true', fields: 'sys_id,title,active',
+          limit: 1000, count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.knowledge_can_read', section: 'check_reads', kind: 'table',
+          table: 'kb_uc_can_read_mtom', query: 'kb_knowledge_baseISNOTEMPTY',
+          fields: 'kb_knowledge_base,user_criteria', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.user_criteria_roles', section: 'check_reads', kind: 'table',
+          table: 'user_criteria', query: 'roleISNOTEMPTY', fields: 'sys_id,role',
+          limit: 1000, count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.public_role', section: 'check_reads', kind: 'table',
+          table: 'sys_user_role', query: 'name=public', fields: 'sys_id,name', limit: 1000,
+          count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.knowledge_pages', section: 'check_reads', kind: 'table',
+          table: 'sp_page', query: 'idINkb_home,kb_article_view,kb_search',
+          fields: 'id,public', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.exposure_properties', section: 'check_reads', kind: 'table',
+          table: 'sys_properties',
+          query: 'nameINglide.appcreator.company.code,glide.knowman.block_access_with_no_us'
+              + 'er_criteria',
+          fields: 'name,value', limit: 4, count: true, via: 'secure', then: ['named']
+        },
+        {
+          id: 'check_reads.named_read_short', section: 'check_reads', kind: 'fact',
+          fact: 'namedReadShort'
+        },
+        {
+          id: 'check_reads.wildcard_acls', section: 'check_reads', kind: 'table',
+          table: 'sys_security_acl', query: 'active=true^nameLIKE*^ORoperation=*',
+          fields: 'name,operation,{ORIGIN}', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.scripted_acls', section: 'check_reads', kind: 'table',
+          table: 'sys_security_acl', query: 'active=true^scriptISNOTEMPTY',
+          fields: 'sys_id,name,operation,script', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }, bind: 'scripted'
+        },
+        {
+          id: 'check_reads.scripted_acl_roles', section: 'check_reads', kind: 'table',
+          table: 'sys_security_acl_role', when: { complete: 'scripted' },
+          each: { over: 'scriptedIds', chunk: 100, as: 'ids' },
+          query: 'sys_security_aclIN{ids}', fields: 'sys_security_acl', limit: 5000,
+          count: false, via: 'secure'
+        },
+        {
+          id: 'check_reads.pii_read_acls', section: 'check_reads', kind: 'table',
+          table: 'sys_security_acl',
+          query: 'active=true^operation=read^nameINsys_user,sn_hr_core_profile^ORnameSTARTS'
+              + 'WITHsys_user.^ORnameSTARTSWITHsn_hr_core_profile.',
+          fields: 'sys_id,name,operation,condition,script', limit: 1000, count: true,
+          via: 'plain', page: { rule: 'check', max: 50 }, bind: 'piiRead'
+        },
+        {
+          id: 'check_reads.pii_read_acl_roles', section: 'check_reads', kind: 'table',
+          table: 'sys_security_acl_role', when: { complete: 'piiRead' },
+          each: { over: 'piiReadIds', chunk: 100, as: 'ids' },
+          query: 'sys_security_aclIN{ids}', fields: 'sys_security_acl', limit: 5000,
+          count: false, via: 'secure'
+        },
+        {
+          id: 'check_reads.audited_tables', section: 'check_reads', kind: 'table',
+          table: 'sys_dictionary',
+          query: 'nameINsys_user,sys_user_has_role,sys_user_grmember,discovery_credentials^'
+              + 'element=NULL',
+          fields: 'name,audit', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.rest_gate_acls', section: 'check_reads', kind: 'table',
+          table: 'sys_security_acl',
+          query: 'type.name=REST_Endpoint^operation.name=execute^nameINTable API,Aggregate '
+              + 'API,Attachment API,Import Set API',
+          fields: 'sys_id,name,active,type.name,operation.name,sys_updated_on,sys_updated_b'
+              + 'y,{ORIGIN}',
+          limit: 1000, count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.rest_gate_roles', section: 'check_reads', kind: 'table',
+          table: 'sys_security_acl_role',
+          query: 'sys_security_acl.type.name=REST_Endpoint^sys_security_acl.operation.name='
+              + 'execute^sys_security_acl.nameINTable API,Aggregate API,Attachment API,Impo'
+              + 'rt Set API',
+          fields: 'sys_security_acl,sys_security_acl.name,sys_security_acl.type.name,sys_se'
+              + 'curity_acl.operation.name,sys_user_role,sys_user_role.name',
+          limit: 1000, count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.domain_table', section: 'check_reads', kind: 'table',
+          table: 'sys_db_object', query: 'name=domain^ORname=sys_user', fields: 'name',
+          limit: 1000, count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.user_domain_columns', section: 'check_reads', kind: 'table',
+          table: 'sys_dictionary', query: 'name=sys_user^elementINactive,sys_domain',
+          fields: 'name,element', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }, bind: 'domainRows'
+        },
+        {
+          id: 'check_reads.non_global_users', section: 'check_reads', kind: 'table',
+          table: 'sys_user', when: { value: 'userHasDomain' },
+          query: 'active=true^sys_domainISNOTEMPTY^sys_domain!=global', fields: 'sys_id',
+          limit: 1, count: true, via: 'plain'
+        },
+        {
+          id: 'check_reads.empty_acls', section: 'check_reads', kind: 'table',
+          table: 'sys_security_acl', when: { flag: 'READ_EMPTY_ACLS' },
+          query: 'active=true^conditionISEMPTY^scriptISEMPTY',
+          fields: 'sys_id,name,operation,{ORIGIN}', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'check_reads.empty_acl_roles', section: 'check_reads', kind: 'table',
+          table: 'sys_security_acl_role', when: { flag: 'READ_EMPTY_ACLS' },
+          query: 'sys_security_acl.active=true^sys_security_acl.conditionISEMPTY^sys_securi'
+              + 'ty_acl.scriptISEMPTY',
+          fields: 'sys_security_acl', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'probe.ai_tables', section: 'probe', kind: 'table', table: 'sys_db_object',
+          query: 'nameINsn_aia_agent,sn_mcp_server,sys_mcp_server', fields: 'name',
+          limit: 10, count: true, bind: 'dbo', via: 'secure'
+        },
+        {
+          id: 'probe.store_apps', section: 'probe', kind: 'table', table: 'sys_store_app',
+          query: '{AI_TERMS}', fields: 'name,active,version', limit: 50, count: true,
+          via: 'secure'
+        },
+        {
+          id: 'probe.scopes', section: 'probe', kind: 'table', table: 'sys_scope',
+          query: '{AI_TERMS}', fields: 'name,active', limit: 50, count: true, via: 'secure'
+        },
+        {
+          id: 'probe.plugins', section: 'probe', kind: 'table', table: 'sys_plugins',
+          query: '{AI_TERMS}', fields: 'name,active', limit: 50, count: true, via: 'secure'
+        },
+        {
+          id: 'probe.properties', section: 'probe', kind: 'table', table: 'sys_properties',
+          query: 'nameLIKEnowassist^ORnameLIKEgenerative_ai^ORnameLIKEsn_aia',
+          fields: 'name', limit: 1, count: true, via: 'secure'
+        },
+        {
+          id: 'probe.agents', section: 'probe', kind: 'table', table: 'sn_aia_agent',
+          when: { value: 'hasAgentTable' }, fields: 'sys_id', limit: 1, count: true,
+          via: 'secure'
+        },
+        {
+          id: 'ai_surface.tables_present', section: 'ai_surface', kind: 'table',
+          table: 'sys_db_object', query: 'nameIN{AI_TABLES}', fields: 'name,ws_access',
+          limit: 500, count: true, via: 'secure', bind: 'aiPresence'
+        },
+        {
+          id: 'ai_surface.identity_type_column', section: 'ai_surface', kind: 'table',
+          table: 'sys_dictionary', query: 'name=sys_user^element=identity_type',
+          fields: 'name,element', limit: 1, count: true, via: 'secure', bind: 'aiColumn'
+        },
+        {
+          id: 'ai_surface.rows', section: 'ai_surface', kind: 'table',
+          table: '{read.table}', when: { has: ['aiHave', '{read.table}'] },
+          each: { over: 'AI_READS', as: 'read' }, fields: '{read.fields}', limit: 1000,
+          count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'ai_surface.identities', section: 'ai_surface', kind: 'table',
+          table: '{read.table}', when: { rows: 'aiColumn' },
+          each: { over: 'AI_IDENTITY_READS', as: 'read' }, query: '{read.query}',
+          fields: '{read.fields}', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'ai_surface.agent_properties', section: 'ai_surface', kind: 'table',
+          table: 'sys_properties',
+          query: 'nameINsn_aia.enable_aiagents_discovery,sn_aia.external_agent_guardian_che'
+              + 'ck',
+          fields: 'sys_id,name,value', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'ai_surface.open_security_tasks', section: 'ai_surface', kind: 'table',
+          table: 'sn_ai_sp_asset_security_task',
+          when: { has: ['aiHave', 'sn_ai_sp_asset_security_task'] }, query: 'active=true',
+          fields: 'sys_id', limit: 1, count: true, via: 'secure'
+        },
+        {
+          id: 'ai_surface.counts', section: 'ai_surface', kind: 'table', table: '{name}',
+          when: { has: ['aiHave', '{name}'] }, each: { over: 'AI_COUNT_ONLY', as: 'name' },
+          fields: 'sys_id', limit: 1, count: true, via: 'secure'
+        },
+        {
+          id: 'isc.scope', section: 'isc', kind: 'table', table: 'sys_scope',
+          query: 'scope=sn_vsc', fields: 'scope,version,active', limit: 1, count: true,
+          via: 'plain', bind: 'iscScope'
+        },
+        {
+          id: 'isc.tables', section: 'isc', kind: 'table', table: 'sys_db_object',
+          when: { value: 'iscNotAbsent' }, query: 'nameIN{ISC_TABLES}',
+          fields: 'name,ws_access', limit: 14, count: true, via: 'plain'
+        },
+        {
+          id: 'isc.columns', section: 'isc', kind: 'table', table: 'sys_dictionary',
+          when: { value: 'iscNotAbsent' },
+          query: 'nameIN{ISC_TABLES}^elementIN{ISC_ELEMENTS}', fields: 'name,element',
+          limit: 119, count: true, via: 'plain', bind: 'iscDict'
+        },
+        {
+          id: 'isc.hardening_score', section: 'isc', kind: 'table',
+          table: 'sn_vsc_hardening_compliance_scores',
+          when: { value: 'iscHardeningConfirmed' }, query: 'ORDERBYDESCharc_collected',
+          fields: 'harc_score,harc_compliant,harc_collected', limit: 1, count: true,
+          via: 'plain'
+        },
+        {
+          id: 'isc.scans', section: 'isc', kind: 'table', table: 'scan_result',
+          when: { value: 'iscCoreConfirmed' }, query: 'ORDERBYDESCsys_created_on',
+          fields: 'sys_id,number,state,scan_type,finding_count,execution_time,sys_created_o'
+              + 'n',
+          limit: 100, count: true, via: 'plain', bind: 'iscResults'
+        },
+        {
+          id: 'isc.checks', section: 'isc', kind: 'table', table: 'scan_check',
+          when: { value: 'iscCoreConfirmed' }, query: 'ORDERBYsys_id',
+          fields: 'sys_id,name,active,category,priority,sys_class_name', limit: 1000,
+          count: true, via: 'plain', page: { rule: 'total', max: 10 }
+        },
+        {
+          id: 'isc.findings', section: 'isc', kind: 'table', table: 'scan_finding',
+          when: { value: 'iscScanId' }, query: 'result={iscScanId}^ORDERBYsys_id',
+          fields: 'check,muted', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'total', max: 20 }
+        },
+        {
+          id: 'isc.check_executions', section: 'isc', kind: 'table',
+          table: 'scan_check_execution', when: { value: 'iscScanId' },
+          query: 'result={iscScanId}^ORDERBYsys_id', fields: 'check', limit: 1000,
+          count: true, via: 'plain'
+        },
+        {
+          id: 'isc.scores', section: 'isc', kind: 'table', table: 'scan_score',
+          when: { all: [{ value: 'iscScanId' }, { value: 'iscScoreConfirmed' }] },
+          query: 'result={iscScanId}^ORDERBYcategory', fields: 'category,score', limit: 100,
+          count: true, via: 'plain'
+        },
+        {
+          id: 'routes_to_admin.tables', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_db_object',
+          query: 'name=sys_user_has_role^ORname=sys_group_has_role^ORname=sys_user_grmember'
+              + '^ORname=sys_user_role_contains^ORname=sys_user_role^ORname=sys_user^ORname'
+              + '=sys_security_acl^ORname=sys_security_acl_role^ORname=sys_script_include^O'
+              + 'Rname=sys_ws_operation',
+          fields: 'name', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }, bind: 'rtTables'
+        },
+        {
+          id: 'routes_to_admin.columns', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_dictionary',
+          query: 'nameINsys_user_has_role,sys_user_role,sys_user,sys_security_acl,sys_secur'
+              + 'ity_acl_role,sys_group_has_role,sys_user_role_contains,sys_script_include,'
+              + 'sys_ws_operation^elementINactive,advanced,client_callable,condition,contai'
+              + 'ns,decision_type,group,name,operation,operation_script,requires_acl_author'
+              + 'ization,role,script,security_attribute,state,sys_security_acl,sys_user_rol'
+              + 'e,user,user_name',
+          fields: 'name,element', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }, bind: 'rtFields'
+        },
+        {
+          id: 'routes_to_admin.admin_role', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_user_has_role',
+          when: {
+            needs: [
+              'sys_user_has_role.role', 'sys_user_has_role.state', 'sys_user_role.name'
+            ]
+          },
+          query: 'role.name=admin^state=active', fields: 'role', limit: 1000, count: true,
+          via: 'plain', page: { rule: 'check', max: 50 }, bind: 'rtAdminRef'
+        },
+        {
+          id: 'routes_to_admin.security_admin_role', section: 'routes_to_admin',
+          kind: 'table', table: 'sys_user_has_role',
+          when: {
+            needs: [
+              'sys_user_has_role.role', 'sys_user_has_role.state', 'sys_user_role.name'
+            ]
+          },
+          query: 'role.name=security_admin^state=active', fields: 'role', limit: 1000,
+          count: true, via: 'plain', page: { rule: 'check', max: 50 }, bind: 'rtSecRef'
+        },
+        {
+          id: 'routes_to_admin.acl_roles_count', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_security_acl_role',
+          when: {
+            all: [
+              { value: 'rtSecHeldByNobody' },
+              { needs: ['sys_security_acl_role.sys_user_role', 'sys_user_role.name'] },
+              { uncounted: true }
+            ]
+          },
+          fields: 'sys_id', limit: 1, count: true, via: 'plain', then: ['counts']
+        },
+        {
+          id: 'routes_to_admin.security_admin_role_fallback', section: 'routes_to_admin',
+          kind: 'table', table: 'sys_security_acl_role',
+          when: {
+            all: [
+              { value: 'rtSecHeldByNobody' },
+              { needs: ['sys_security_acl_role.sys_user_role', 'sys_user_role.name'] }
+            ]
+          },
+          query: 'sys_user_role.name=security_admin', fields: 'sys_user_role', limit: 1,
+          count: true, via: 'plain', bind: 'rtFallback'
+        },
+        {
+          id: 'routes_to_admin.acls', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_security_acl',
+          when: {
+            needs: [
+              'sys_security_acl.active', 'sys_security_acl.name',
+              'sys_security_acl.operation'
+            ]
+          },
+          query: 'active=true^{RT_NAME}', fields: '{rtAclFields}', limit: 1000, count: true,
+          via: 'plain', page: { rule: 'check', max: 50 }, bind: 'rtAcls'
+        },
+        {
+          id: 'routes_to_admin.acls_with_condition', section: 'routes_to_admin',
+          kind: 'table', table: 'sys_security_acl',
+          when: {
+            needs: [
+              'sys_security_acl.active', 'sys_security_acl.name',
+              'sys_security_acl.condition'
+            ]
+          },
+          query: 'active=true^{RT_NAME}^conditionISNOTEMPTY', fields: 'sys_id', limit: 1000,
+          count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'routes_to_admin.acls_script_denies', section: 'routes_to_admin',
+          kind: 'table', table: 'sys_security_acl',
+          when: {
+            needs: [
+              'sys_security_acl.active', 'sys_security_acl.name',
+              'sys_security_acl.advanced', 'sys_security_acl.script'
+            ]
+          },
+          query: 'active=true^{RT_NAME}^advanced=true^scriptINanswer = false;,answer=false;'
+              + ',answer = false,answer=false',
+          fields: 'sys_id', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'routes_to_admin.acls_script_set', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_security_acl',
+          when: {
+            needs: [
+              'sys_security_acl.active', 'sys_security_acl.name',
+              'sys_security_acl.advanced', 'sys_security_acl.script'
+            ]
+          },
+          query: 'active=true^{RT_NAME}^advanced=true^scriptISNOTEMPTY', fields: 'sys_id',
+          limit: 1000, count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'routes_to_admin.acls_script_empty', section: 'routes_to_admin',
+          kind: 'table', table: 'sys_security_acl',
+          when: {
+            needs: [
+              'sys_security_acl.active', 'sys_security_acl.name',
+              'sys_security_acl.advanced', 'sys_security_acl.script'
+            ]
+          },
+          query: 'active=true^{RT_NAME}^advanced=true^scriptISEMPTY', fields: 'sys_id',
+          limit: 1000, count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'routes_to_admin.acls_control', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_security_acl',
+          when: {
+            needs: [
+              'sys_security_acl.active', 'sys_security_acl.name', 'sys_security_acl.script'
+            ]
+          },
+          query: 'active=true^{RT_NAME}^scriptINnowisor-control-9f4c2e7a1b6d4083a5e2c7f09b3'
+              + 'd6e18',
+          fields: 'sys_id', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'routes_to_admin.role_containment', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_user_role_contains',
+          when: {
+            needs: ['sys_user_role_contains.role', 'sys_user_role_contains.contains']
+          },
+          fields: 'role,contains', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }, then: ['shortIsNull'], bind: 'rtContains'
+        },
+        {
+          id: 'routes_to_admin.acl_roles', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_security_acl_role',
+          when: {
+            all: [
+              { value: 'rtAclIds' },
+              {
+                needs: [
+                  'sys_security_acl_role.sys_security_acl',
+                  'sys_security_acl_role.sys_user_role'
+                ]
+              }
+            ]
+          },
+          each: { over: 'rtAclIds', chunk: 100, as: 'ids' },
+          query: 'sys_security_aclIN{ids}', fields: 'sys_security_acl,sys_user_role',
+          limit: 1000, count: true, via: 'plain', page: { rule: 'check', max: 50 },
+          bind: { name: 'rtRoleRows', rule: 'all' }
+        },
+        {
+          id: 'routes_to_admin.role_names', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_user_role',
+          when: { all: [{ value: 'rtNamedRoles' }, { needs: ['sys_user_role.name'] }] },
+          each: { over: 'rtNamedRoles', chunk: 100, as: 'ids' }, query: 'sys_idIN{ids}',
+          fields: 'sys_id,name', limit: 1000, count: true, via: 'plain',
+          page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'routes_to_admin.admin_holders', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_user_has_role',
+          when: {
+            all: [
+              { value: 'rtAdmin' },
+              {
+                needs: [
+                  'sys_user_has_role.role', 'sys_user_has_role.state',
+                  'sys_user_has_role.user', 'sys_user.active'
+                ]
+              }
+            ]
+          },
+          query: 'role={rtAdmin}^state=active^user.active=true', fields: 'user,role',
+          limit: 1000, count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'routes_to_admin.delegate_holders', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_user_has_role',
+          when: {
+            all: [
+              { value: 'rtDeleg' },
+              {
+                needs: [
+                  'sys_user_has_role.role', 'sys_user_has_role.state',
+                  'sys_user_has_role.user', 'sys_user.active'
+                ]
+              }
+            ]
+          },
+          each: { over: 'rtDeleg', chunk: 100, as: 'ids' },
+          query: 'roleIN{ids}^state=active^user.active=true',
+          fields: 'user,user.user_name,role,inherited', limit: 1000, count: true,
+          via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'routes_to_admin.admin_groups', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_group_has_role',
+          when: { all: [{ value: 'rtAdmin' }, { needs: ['sys_group_has_role.role'] }] },
+          query: 'role={rtAdmin}', fields: 'group,role', limit: 1000, count: true,
+          via: 'plain', page: { rule: 'check', max: 50 }, then: ['shortIsNull'],
+          bind: 'rtGroups'
+        },
+        {
+          id: 'routes_to_admin.security_admin_groups', section: 'routes_to_admin',
+          kind: 'table', table: 'sys_group_has_role',
+          when: { all: [{ value: 'rtSec' }, { needs: ['sys_group_has_role.role'] }] },
+          query: 'role={rtSec}', fields: 'group,role', limit: 1000, count: true,
+          via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'routes_to_admin.writers', section: 'routes_to_admin',
+          each: { over: 'rtLive', as: 'target' },
+          group: [
+            {
+              id: 'routes_to_admin.writers.script_includes', section: 'routes_to_admin',
+              kind: 'table', table: 'sys_script_include',
+              when: {
+                needs: [
+                  'sys_script_include.client_callable', 'sys_script_include.active',
+                  'sys_script_include.script'
+                ]
+              },
+              query: 'client_callable=true^active=true^scriptLIKE{target}',
+              fields: 'sys_id,name,api_name,{RT_ORIGIN}', limit: 1000, count: true,
+              via: 'plain', page: { rule: 'check', max: 50 },
+              bind: { name: 'rtIncRows', rule: 'joined' }
+            },
+            {
+              id: 'routes_to_admin.writers.script_includes_quoted',
+              section: 'routes_to_admin', kind: 'table', table: 'sys_script_include',
+              when: {
+                needs: [
+                  'sys_script_include.client_callable', 'sys_script_include.active',
+                  'sys_script_include.script'
+                ]
+              },
+              query: 'client_callable=true^active=true^scriptLIKE{target}\'^ORscriptLIKE{ta'
+                  + 'rget}"',
+              fields: 'sys_id', limit: 1000, count: true, via: 'plain',
+              page: { rule: 'check', max: 50 }
+            },
+            {
+              id: 'routes_to_admin.writers.rest_operations', section: 'routes_to_admin',
+              kind: 'table', table: 'sys_ws_operation',
+              when: {
+                needs: ['sys_ws_operation.active', 'sys_ws_operation.operation_script']
+              },
+              query: 'active=true^operation_scriptLIKE{target}',
+              fields: 'sys_id,name,http_method,requires_acl_authorization,web_service_defin'
+                  + 'ition,web_service_definition.name,{RT_ORIGIN}',
+              limit: 1000, count: true, via: 'plain', page: { rule: 'check', max: 50 }
+            },
+            {
+              id: 'routes_to_admin.writers.rest_operations_quoted',
+              section: 'routes_to_admin', kind: 'table', table: 'sys_ws_operation',
+              when: {
+                needs: ['sys_ws_operation.active', 'sys_ws_operation.operation_script']
+              },
+              query: 'active=true^operation_scriptLIKE{target}\'^ORoperation_scriptLIKE{tar'
+                  + 'get}"',
+              fields: 'sys_id', limit: 1000, count: true, via: 'plain',
+              page: { rule: 'check', max: 50 }
             }
-            if (ir.name === 'instance_id' && ir.value) {
-                gotId = true
-            }
+          ]
+        },
+        {
+          id: 'routes_to_admin.creators', section: 'routes_to_admin', kind: 'table',
+          table: 'sys_user',
+          when: { all: [{ value: 'rtCreators' }, { needs: ['sys_user.user_name'] }] },
+          each: { over: 'rtCreators', chunk: 100, as: 'names' },
+          query: 'user_nameIN{names}^user_nameISNOTEMPTY', fields: 'user_name', limit: 1000,
+          count: true, via: 'plain', page: { rule: 'check', max: 50 }
+        },
+        {
+          id: 'transaction_log.counts', section: 'transaction_log', kind: 'table',
+          table: 'syslog_transaction', each: { over: 'wsAdmins', as: 'user' },
+          query: 'sys_created_by={user}^sys_created_on>={since90}',
+          fields: 'sys_id,sys_created_by,sys_created_on', limit: 1, count: true,
+          via: 'secure', off: { flag: 'READ_TRANSACTION_LOG' }
         }
-    }
-    if (!gotTag || !gotId) {
-        plain('/stats.do')
-    }
-    var found = []
-    for (var c = 0; c < TARGET_TABLES.length; c += 80) {
-        var tchunk = TARGET_TABLES.slice(c, c + 80)
-        var tr = table('sys_db_object', {
-            sysparm_query: 'nameIN' + tchunk.join(','),
-            sysparm_fields: 'name,label,super_class,sys_scope',
-            sysparm_limit: '500'
-        })
-        if (!tr.error) {
-            for (var r = 0; r < tr.result.length; r++) {
-                if (found.indexOf(tr.result[r].name) === -1) {
-                    found.push(tr.result[r].name)
-                }
-            }
-        }
-    }
-    found.sort()
-    var FIELDS = 'name,element,column_label,internal_type,max_length,'
-    FIELDS += 'mandatory,read_only,reference'
-    for (var f = 0; f < found.length; f += 40) {
-        var fchunk = found.slice(f, f + 40)
-        table('sys_dictionary', {
-            sysparm_query: 'nameIN' + fchunk.join(',') + '^element!=NULL',
-            sysparm_fields: FIELDS,
-            sysparm_limit: '10000'
-        })
-    }
-    var offset = 0
-    for (var pg = 0; pg < 10; pg++) {
-        // Password-typed properties are never read (WI-CONN-1): the app's
-        // fingerprint skips them, and the connection role cannot read them.
-        var props = table('sys_properties', {
-            sysparm_query: 'type!=password^type!=password2',
-            sysparm_fields: 'name,value,type',
-            sysparm_limit: '5000',
-            sysparm_offset: String(offset)
-        })
-        if (props.error || props.result.length < 5000) {
-            break
-        }
-        offset += 5000
-    }
-    // pack 1.3.10: sys_scope with its private flag and its vendor
-    var INV_BASE = 'name,version,active,scope,sys_id'
-    // pack 1.3.12: sys_scope (a required source) before sys_store_app
-    // pack 1.4.7: a GlideRecordSecure read prints a field the session may
-    // not read as empty. `scope` is such a field for a session that is not an
-    // admin's: every row then prints an empty scope. An admin run prints it
-    // on every row; the `session` line says which kind of run this was.
-    var INV = [['sys_scope', INV_BASE + ',private,vendor'], ['sys_store_app', INV_BASE]]
-    for (var iv = 0; iv < INV.length; iv++) {
-        var itab = INV[iv][0]
-        stats(itab)
-        for (var ip = 0; ip < 50; ip++) {
-            var page = table(itab, {
-                sysparm_fields: INV[iv][1],
-                sysparm_limit: '2000',
-                sysparm_offset: String(ip * 2000)
-            })
-            if (page.error || page.result.length === 0) {
-                break
-            }
-        }
+      ]
     }
 
+    // --- The read plan: values computed between reads ------------------------
+    // GENERATED INTO tools/bundle.js from tools/bundle-src/plan-values.js.
+    // Each function is named by the plan (read-plan.json, `values`) and gets
+    // the answers the plan lists for it, nothing else. None reads anything.
+    var PLAN_VALUES = {}
 
-    // pack 1.3.12 (owner ruling (a), 2026-10-19): the plugin list is read from
-    // sys_plugins, counted - a required source of an upload's reading. v_plugin
-    // is never read: it is a view the platform rebuilds on a cold read (166 s
-    // and 207 s on dev433526), which no time cap can bound once started. The
-    // advisor answers its own v_plugin reads from this one (R-VER-7, upload).
-    // `description` asked and not read: nothing uses it
-    var plugins = table('sys_plugins', {
-        sysparm_fields: 'sys_id,name,source,active,description,version',
-        sysparm_limit: '2000'
-    }, true, false, ['description'])
-
-    section('collector')
-    // hardening
-    // pack 1.4.7: every read of properties by name is counted, so a row the
-    // session was not given shows as rows below the count, never as "not set"
-    var hard = named(table('sys_properties', {
-        sysparm_query: nameOr(HARDENING),
-        sysparm_fields: 'name,value',
-        sysparm_limit: '50'
-    }, true), 50)
-    if (!hard.error) {
-        table('sys_properties', {
-            sysparm_query: 'nameLIKEpassword^ORnameLIKEcredential^ORnameLIKEsecret'
-                + '^ORnameLIKEapi_key',
-            sysparm_fields: 'name',
-            sysparm_limit: '1'
-        }, true)
-    }
-    // ACL summary
-    // pack 1.3.10: with the origin fields, so an upload without ACL-001's
-    // paged reads still splits the first 500 by origin
-    // pack 1.3.12: `type` asked (the advisor's read names it) and not read:
-    // nothing uses it
-    var cand = table('sys_security_acl', {
-        sysparm_query: 'active=true^conditionISEMPTY^scriptISEMPTY',
-        sysparm_fields: 'sys_id,name,type,operation,sys_package,'
-            + 'sys_package.name,sys_package.sys_class_name,sys_policy,'
-            + 'sys_created_on',
-        sysparm_limit: '500'
-    }, false, false, ['type'])
-    if (!cand.error && cand.result.length > 0) {
-        roleGated(cand.result)
-    }
-    table('sys_script_include', {
-        sysparm_query: 'client_callable=true^active=true',
-        sysparm_fields: 'name,api_name,access',
-        sysparm_limit: '200'
-    })
-    table('sys_script', {
-        sysparm_query: 'active=true',
-        sysparm_fields: 'sys_id',
-        sysparm_limit: '1'
-    }, true)
-    table('discovery_credentials', {
-        sysparm_fields: 'name,type,target_type',
-        sysparm_limit: '100'
-    })
-    // pack 1.4.2 (WI-ISC-1): counted - the Security Center section below
-    // reads this answer too, and judges it against its total
-    table('sn_vsc_instance_hardening_settings', {
-        sysparm_fields: 'harc_name,risk_score,score_impact,compliance_status',
-        sysparm_limit: '500'
-    }, true)
-    // admin role holders
-    table('sys_user_has_role', {
-        sysparm_query: ADMIN_Q,
-        sysparm_fields: 'user.user_name,user.last_login_time,user.name',
-        sysparm_limit: '500'
-    })
-    table('sys_user_has_role', {
-        sysparm_query: SECADMIN_Q,
-        sysparm_fields: 'sys_id',
-        sysparm_limit: '1'
-    }, true)
-    // pack 1.3.10: each admin holder's web-service-only flag, and for every such
-    // account its transactions over 90 days (the count only) - since pack
-    // 1.4.6 read in the last section, transaction_log, when switched on
-    var wsa = table('sys_user_has_role', {
-        sysparm_query: ADMIN_Q,
-        sysparm_fields: 'user.user_name,user.web_service_access_only',
-        sysparm_limit: '500'
-    })
-    var wsaUsers = []
-    var since90 = ''
-    if (!wsa.error) {
-        since90 = new Date(capturedMs - 90 * DAY_MS).toISOString()
-        since90 = since90.slice(0, 19).replace('T', ' ')
-        for (var w = 0; w < wsa.result.length; w++) {
-            var wr = wsa.result[w]
-            var wu = wr['user.user_name']
-            // a name that would rewrite the encoded query is not read
-            // (the app does not ask it either)
-            var wsaFlag = String(wr['user.web_service_access_only'])
-            var safeName = wu && !/[\^,=]/.test(wu)
-            if (safeName && wsaFlag === 'true') {
-                if (wsaUsers.indexOf(wu) === -1) {
-                    wsaUsers.push(wu)
-                }
-            }
-        }
-        wsaUsers.sort()
-    }
-    // OAuth applications (pack 1.3.10: the grant-type columns the instance
-    // has - default_grant_type, inbound_grant_type; there is no grant_type)
-    table('oauth_entity', {
-        sysparm_query: 'active=true',
-        sysparm_fields: 'name,type,default_grant_type,inbound_grant_type,'
-            + 'access_token_lifespan,refresh_token_lifespan',
-        sysparm_limit: '100'
-    })
-    // identity governance
-    var igA = table('sys_user_has_role', {
-        sysparm_query: ADMIN_Q,
-        sysparm_fields: 'user.user_name,user.name',
-        sysparm_limit: '1000'
-    })
-    var igS = table('sys_user_has_role', {
-        sysparm_query: SECADMIN_Q,
-        sysparm_fields: 'user.user_name,user.name,user.last_login_time',
-        sysparm_limit: '1000'
-    })
-    var igO = table('oauth_entity', {
-        sysparm_query: 'active=true',
-        sysparm_fields: 'sys_id,name,type,access_token_lifespan,'
-            + 'refresh_token_lifespan',
-        sysparm_limit: '500'
-    })
-    if (!igA.error && !igS.error && !igO.error) {
-        var since = new Date(capturedMs - 90 * DAY_MS).toISOString()
-        since = since.slice(0, 19).replace('T', ' ')
-        table('oauth_credential', {
-            sysparm_query: 'type=access_token^sys_created_on>=' + since,
-            sysparm_fields: 'peer',
-            sysparm_limit: '10000'
-        })
-    }
-    // knowledge base access: the check reads below (pack 1.3.10)
-    table('ecc_agent', {
-        sysparm_query: 'status=Up',
-        sysparm_fields: 'name,status,version,host_name,validated',
-        sysparm_limit: '50'
-    })
-    table('sys_db_object', {
-        sysparm_query: 'super_class.name=sys_import_set_row',
-        sysparm_fields: 'name,label',
-        sysparm_limit: '200'
-    })
-    // dynamic code patterns: the four counted check reads below (pack 1.3.10)
-    table('sys_ws_definition', {
-        sysparm_query: 'active=true',
-        sysparm_fields: 'name,api_id,enforced,version,active,sys_scope.name',
-        sysparm_limit: '1000'
-    })
-    // pack 1.3.12: the 5,000-row active-operation read is gone (nothing
-    // read it; the exposure rules read the check read below)
-    table('sys_plugins', {
-        sysparm_query: 'active=active',
-        sysparm_fields: 'name,source',
-        sysparm_limit: '500'
-    })
-    named(table('sys_properties', {
-        sysparm_query: nameOr(SESSION),
-        sysparm_fields: 'name,value',
-        sysparm_limit: '10'
-    }, true), 10)
-    named(table('sys_properties', {
-        sysparm_query: nameOr(API_AUTH),
-        sysparm_fields: 'name,value',
-        sysparm_limit: '50'
-    }, true), 50)
-    var dict = 'elementLIKEpassword^ORelementLIKEsecret^ORelementLIKEtoken'
-    dict += '^ORelementLIKEkey^ORelementLIKEcredential'
-    dict += '^ORcolumn_labelLIKEpassword^ORcolumn_labelLIKEsecret'
-    dict += '^ORcolumn_labelLIKEtoken'
-    // pack 1.3.12: the untyped 1,000-row secret-name read is gone (nothing
-    // read it; DATA-006 reads the typed check read below)
-    // DATA-003's encryption plugins: a targeted sys_plugins read, counted
-    // (pack 1.3.12, ruling (a): both plugin reads move to sys_plugins) - the
-    // advisor answers its v_plugin encryption read from it. Complete whatever
-    // the size of the plugin list; the encrypted-field count is read when it
-    // answered, as the advisor reads it.
-    var enc = table('sys_plugins', {
-        sysparm_query: 'sourceIN' + ENC_PLUGINS.join(','),
-        sysparm_fields: 'sys_id,name,source,active',
-        sysparm_limit: '20'
-    }, true)
-    if (!enc.error) {
-        table('sys_dictionary', {
-            sysparm_query: 'internal_type=encrypted_text^ORinternal_type=password2',
-            sysparm_fields: 'sys_id',
-            sysparm_limit: '1'
-        }, true)
-    }
-    table('sys_rate_limit_rules', {
-        sysparm_query: 'active=true',
-        sysparm_fields: 'name,sys_id',
-        sysparm_limit: '25'
-    }, true)
-    // No posture at all: the connected scan then asks one control question.
-    var aclDenied = cand.error && cand.error.code === 'INSUFFICIENT_PERMISSIONS'
-    var propDenied = hard.error && hard.error.code === 'INSUFFICIENT_PERMISSIONS'
-    if (aclDenied && propDenied) {
-        table('sys_user', { sysparm_fields: 'sys_id', sysparm_limit: '1' })
-    }
-
-    // --- Check reads (vsme-app lib/check-reads.js CHECK_READS), pack 1.3.9 ---
-    section('check_reads')
-    // Made as the advisor's readCheck replays them: the table's unfiltered
-    // count, then 1,000-row pages ordered by sys_id, each with the total.
-    // Page 0 always; further pages only when the total says there are more
-    // rows, at most 50 (the advisor's own cap). Every planned page is recorded
-    // even after one fails: the advisor asks for them concurrently, and a page
-    // missing from the bundle would refuse the whole upload, not this read.
-    // Plain GlideRecord, admin-run.
-    var CHECK_PAGE = 1000
-    var CHECK_MAX_PAGES = 50
-    var unfiltered = {}
-    // pack 1.4.8: the count each of those reads recorded, for a read that
-    // must tell a predicate that matched the whole table
-    var unfilteredTotal = {}
-
-    // pack 1.4.0: a whole-table read (no predicate) orders only, and sends no
-    // unfiltered count - there is no predicate to prove parsed
-    function checkPage(path, query, fields, offset) {
-        var ordered = query ? query + '^ORDERBYsys_id' : 'ORDERBYsys_id'
-        return table(path, {
-            sysparm_query: ordered,
-            sysparm_fields: fields,
-            sysparm_limit: String(CHECK_PAGE),
-            sysparm_offset: String(offset)
-        }, true, true)
-    }
-
-    // the count of the last checkRead that answered: a caller that must
-    // know its rows are the whole answer compares the two
-    var checkTotal = null
-    function checkRead(path, query, fields) {
-        checkTotal = null
-        if (query && !unfiltered.hasOwnProperty(path)) {
-            unfiltered[path] = true
-            var uc = table(path,
-                { sysparm_fields: 'sys_id', sysparm_limit: '1' }, true, true)
-            unfilteredTotal[path] = uc.error ? null : uc.total
-        }
-        var first = checkPage(path, query, fields, 0)
-        if (first.error || first.total === null) {
+    // The rows of a kept answer, or null when it holds none: a read that did
+    // not run, a refused read, a check read that did not complete.
+    function planRowsOf(kept) {
+        if (kept === null) {
             return null
         }
-        checkTotal = first.total
-        var needed = Math.ceil(first.total / CHECK_PAGE)
-        if (needed > CHECK_MAX_PAGES) {
-            needed = CHECK_MAX_PAGES
+        if (kept.rows !== undefined) {
+            return kept.rows
         }
-        // the rows of every page, for a read whose rows the app looks up
-        // further; null when a page failed (the app then looks up nothing)
-        var rows = listOf(first.result).slice()
-        var failed = false
-        for (var cp = 1; cp < needed; cp++) {
-            var page = checkPage(path, query, fields, cp * CHECK_PAGE)
-            if (page.error) {
-                failed = true
-            } else {
-                rows = rows.concat(listOf(page.result))
+        return kept.error ? null : kept.result
+    }
+
+    // The identity read lacks a build tag or an instance id.
+    PLAN_VALUES.identityIncomplete = function (ident) {
+        var gotTag = false
+        var gotId = false
+        var list = planRowsOf(ident)
+        if (list !== null) {
+            for (var n = 0; n < list.length; n++) {
+                var ir = list[n]
+                if (ir.name === 'glide.buildtag.last' && ir.value) {
+                    gotTag = true
+                }
+                if (ir.name === 'glide.buildtag' && ir.value) {
+                    gotTag = true
+                }
+                if (ir.name === 'instance_id' && ir.value) {
+                    gotId = true
+                }
             }
         }
-        return failed ? null : rows
+        return !gotTag || !gotId
     }
 
-    // EXP-001 / EXP-002 / EXP-005: operations with the checkbox cleared
-    var WS_GATE = 'active=true^requires_acl_authorization=false'
-    var WS_FIELDS = 'sys_id,name,http_method,operation_uri,relative_path,'
-    WS_FIELDS += 'requires_acl_authorization,requires_authentication,'
-    WS_FIELDS += 'enforce_acl,sys_policy,sys_created_on,sys_package,'
-    WS_FIELDS += 'sys_package.name,sys_package.sys_class_name,'
-    WS_FIELDS += 'web_service_definition,web_service_definition.name,'
-    // pack 1.3.10: the definition's namespace and whether it is active
-    WS_FIELDS += 'web_service_definition.namespace,'
-    WS_FIELDS += 'web_service_definition.active'
-    checkRead('sys_ws_operation', WS_GATE, WS_FIELDS)
-    // R-READ-9: the gate rows in private scopes, and the =false count
-    var PRIV = 'sys_package.ref_sys_scope.private'
-    checkRead('sys_ws_operation', WS_GATE + '^' + PRIV + '=true', 'sys_id')
-    table('sys_ws_operation', {
-        sysparm_query: WS_GATE + '^' + PRIV + '=false',
-        sysparm_fields: 'sys_id',
-        sysparm_limit: '1'
-    }, true, true)
-    // pack 1.3.10: the reader app's own package, from its health table's row
-    checkRead('sys_db_object', 'name=x_nowisor_vsme_health', 'name,sys_package')
-    // Origin rule (d): the upgrade windows
-    checkRead('sys_upgrade_history', 'upgrade_startedISNOTEMPTY',
-        'upgrade_started,upgrade_finished')
-    // DATA-006: the secret-name read, typed to the clear-text types
-    var DICT_TYPED = dict + '^internal_typeINstring,string_full_utf8,html,'
-    DICT_TYPED += 'translated_text'
-    var typed = checkRead('sys_dictionary', DICT_TYPED,
-        'name,element,column_label,internal_type,sys_scope')
-
-    // --- Check reads added in pack 1.3.10 (WI-ENG-7) -------------------------
-    // The origin fields every origin-split rule classifies a record by.
-    var ORIGIN = 'sys_package,sys_package.name,sys_package.sys_class_name,'
-    ORIGIN += 'sys_policy,sys_created_on'
-    // DATA-006: the origin of the table each typed row names - pack 1.3.12:
-    // only those tables (the advisor answers its every-table read with them;
-    // nothing reads another row), 100 names a read. `narrowed` records how
-    // many reads they are; or that the typed read did not complete - because
-    // the time cap stopped it (not_read) or for another reason (incomplete).
-    var narrowed = { dictTableOrigin: { state: 'incomplete', reads: 0 } }
-    if (typed === null && cappedAt !== null) {
-        narrowed.dictTableOrigin.state = 'not_read'
-    }
-    if (typed !== null) {
-        narrowed.dictTableOrigin.state = 'read'
-        var tnames = []
-        for (var tn = 0; tn < typed.length; tn++) {
-            var nm = typed[tn].name
-            if (nm && tnames.indexOf(String(nm)) === -1) {
-                tnames.push(String(nm))
+    // The names the rows carry, each once, sorted.
+    PLAN_VALUES.namesSorted = function (kept) {
+        var found = []
+        var list = planRowsOf(kept)
+        if (list !== null) {
+            for (var r = 0; r < list.length; r++) {
+                if (found.indexOf(list[r].name) === -1) {
+                    found.push(list[r].name)
+                }
             }
         }
-        tnames.sort()
-        for (var tc = 0; tc < tnames.length; tc += 100) {
-            narrowed.dictTableOrigin.reads += 1
-            table('sys_db_object', {
-                sysparm_query: 'nameIN' + tnames.slice(tc, tc + 100).join(',')
-                    + '^ORDERBYsys_id',
-                sysparm_fields: 'name,sys_scope,' + ORIGIN,
-                sysparm_limit: '1000'
-            }, true, true)
-        }
-    }
-    // INJ-001: one counted read per evaluation pattern
-    var INJ_BASE = 'client_callable=true^active=true^scriptLIKE'
-    for (var ij = 0; ij < LIKE_PATTERNS.length; ij++) {
-        checkRead('sys_script_include', INJ_BASE + LIKE_PATTERNS[ij],
-            'sys_id,name,api_name,' + ORIGIN)
-    }
-    // JOB-001: jobs that run as a named user, with their origin
-    checkRead('sysauto_script', 'run_asISNOTEMPTY',
-        'name,run_as,run_as.user_name,active,' + ORIGIN)
-    // ACL-009: every active base, every Can Read row, the reach signals
-    checkRead('kb_knowledge_base', 'active=true', 'sys_id,title,active')
-    checkRead('kb_uc_can_read_mtom', 'kb_knowledge_baseISNOTEMPTY',
-        'kb_knowledge_base,user_criteria')
-    checkRead('user_criteria', 'roleISNOTEMPTY', 'sys_id,role')
-    checkRead('sys_user_role', 'name=public', 'sys_id,name')
-    checkRead('sp_page', 'idINkb_home,kb_article_view,kb_search', 'id,public')
-    // the company code and the no-criteria property, by name, counted
-    var OPROPS = 'nameINglide.appcreator.company.code,'
-    OPROPS += 'glide.knowman.block_access_with_no_user_criteria'
-    named(table('sys_properties', {
-        sysparm_query: OPROPS,
-        sysparm_fields: 'name,value',
-        sysparm_limit: '4'
-    }, true), 4)
-    // the last of the five reads of properties by name: a short one makes
-    // the capture partial, and says so here if nothing said so before
-    if (namedShort) {
-        sessionReasons.push('named_read_short')
-        partialNotice()
-    }
-    // ACL-003: wildcard rules, with their origin
-    checkRead('sys_security_acl', 'active=true^nameLIKE*^ORoperation=*',
-        'name,operation,' + ORIGIN)
-    // ACL-002 / ACL-008: every active rule with a script, paged with its
-    // total (the 2,000-row sample earlier packs sent is not evidence)
-    var scripted = checkRead('sys_security_acl', 'active=true^scriptISNOTEMPTY',
-        'sys_id,name,operation,script')
-    if (scripted !== null) {
-        roleGated(scripted)
-    }
-    // ACL-005: the read rules on the PII tables and their fields
-    var PII = 'active=true^operation=read'
-    PII += '^nameINsys_user,sn_hr_core_profile'
-    PII += '^ORnameSTARTSWITHsys_user.'
-    PII += '^ORnameSTARTSWITHsn_hr_core_profile.'
-    var piiRead = checkRead('sys_security_acl', PII,
-        'sys_id,name,operation,condition,script')
-    if (piiRead !== null) {
-        roleGated(piiRead)
-    }
-    // AUDIT-001: the collection row of each baseline table
-    var AUD = 'nameINsys_user,sys_user_has_role,sys_user_grmember,'
-    AUD += 'discovery_credentials^element=NULL'
-    checkRead('sys_dictionary', AUD, 'name,audit')
-    // EXP-006 (pack 1.4.5): the four REST_Endpoint gate ACLs and the role
-    // rows on them, by the same predicate; whether the domain table exists;
-    // whether sys_user carries sys_domain; and, only when it does, the
-    // count of active users outside the global domain, web-service-only
-    // users included (owner ruling 5, 2026-11-09; != drops empty values,
-    // so ISNOTEMPTY first).
-    // The app's fallback filter for an unreadable operation.name is a
-    // connection read only: this script reads as admin (owner ruling 7)
-    var GATE_NAMES = 'Table API,Aggregate API,Attachment API,Import Set API'
-    var GATE = 'type.name=REST_Endpoint^operation.name=execute'
-    GATE += '^nameIN' + GATE_NAMES
-    checkRead('sys_security_acl', GATE,
-        'sys_id,name,active,type.name,operation.name,sys_updated_on,'
-        + 'sys_updated_by,' + ORIGIN)
-    var GATE_ROLES = 'sys_security_acl.type.name=REST_Endpoint'
-    GATE_ROLES += '^sys_security_acl.operation.name=execute'
-    GATE_ROLES += '^sys_security_acl.nameIN' + GATE_NAMES
-    var GATE_ROLE_FIELDS = 'sys_security_acl,sys_security_acl.name,'
-    GATE_ROLE_FIELDS += 'sys_security_acl.type.name,'
-    GATE_ROLE_FIELDS += 'sys_security_acl.operation.name,'
-    GATE_ROLE_FIELDS += 'sys_user_role,sys_user_role.name'
-    checkRead('sys_security_acl_role', GATE_ROLES, GATE_ROLE_FIELDS)
-    // whether Domain Support is installed: the domain table's row (owner
-    // ruling 2, 2026-11-09 - the field and a non-global user alone are on
-    // a stock PDI), with sys_user's row, which every instance has
-    checkRead('sys_db_object', 'name=domain^ORname=sys_user', 'name')
-    // the domain field and the other field the count filters on: the
-    // count is sent only when both come back (the advisor's rule)
-    var domainRows = checkRead('sys_dictionary',
-        'name=sys_user^elementINactive,sys_domain',
-        'name,element')
-    var domainSeen = {}
-    if (domainRows !== null) {
-        for (var dr = 0; dr < domainRows.length; dr++) {
-            domainSeen[domainRows[dr].element] = true
-        }
-    }
-    if (domainSeen.sys_domain && domainSeen.active) {
-        var NON_GLOBAL = 'active=true'
-        NON_GLOBAL += '^sys_domainISNOTEMPTY^sys_domain!=global'
-        table('sys_user', {
-            sysparm_query: NON_GLOBAL,
-            sysparm_fields: 'sys_id',
-            sysparm_limit: '1'
-        }, true, true)
-    }
-    // ACL-001: the empty rules and the role rows on them, both paged - the
-    // largest reads, last
-    if (READ_EMPTY_ACLS) {
-        var ACL_EMPTY = 'active=true^conditionISEMPTY^scriptISEMPTY'
-        checkRead('sys_security_acl', ACL_EMPTY,
-            'sys_id,name,operation,' + ORIGIN)
-        var ACL_ROLES = 'sys_security_acl.active=true'
-        ACL_ROLES += '^sys_security_acl.conditionISEMPTY'
-        ACL_ROLES += '^sys_security_acl.scriptISEMPTY'
-        checkRead('sys_security_acl_role', ACL_ROLES, 'sys_security_acl')
+        found.sort()
+        return found
     }
 
-    // --- The capabilities probe (lib/capabilities-probe.js PROBE_TARGETS) ---
-    section('probe')
-    var TERMS = ['Now Assist', 'Generative AI', 'AI Agent', 'Control Tower']
-    TERMS.push('Build Agent')
-    var like = []
-    for (var t = 0; t < TERMS.length; t++) {
-        like.push('nameLIKE' + TERMS[t])
-    }
-    var LIKE = like.join('^OR')
-    var dbo = table('sys_db_object', {
-        sysparm_fields: 'name',
-        sysparm_limit: '10',
-        sysparm_query: 'nameINsn_aia_agent,sn_mcp_server,sys_mcp_server'
-    }, true)
-    table('sys_store_app', {
-        sysparm_fields: 'name,active,version',
-        sysparm_limit: '50',
-        sysparm_query: LIKE
-    }, true)
-    // probe 2: scopes between Store apps and plugins
-    table('sys_scope', {
-        sysparm_fields: 'name,active',
-        sysparm_limit: '50',
-        sysparm_query: LIKE
-    }, true)
-    table('sys_plugins', {
-        sysparm_fields: 'name,active',
-        sysparm_limit: '50',
-        sysparm_query: LIKE
-    }, true)
-    table('sys_properties', {
-        sysparm_fields: 'name',
-        sysparm_limit: '1',
-        sysparm_query: 'nameLIKEnowassist^ORnameLIKEgenerative_ai^ORnameLIKEsn_aia'
-    }, true)
-    var hasAgent = false
-    if (!dbo.error) {
-        for (var d = 0; d < dbo.result.length; d++) {
-            if (dbo.result[d].name === 'sn_aia_agent') {
-                hasAgent = true
+    // The sys_id of every row that has one, sorted. No format check.
+    PLAN_VALUES.idsSorted = function (kept) {
+        var ids = []
+        var list = planRowsOf(kept)
+        if (list !== null) {
+            for (var i = 0; i < list.length; i++) {
+                var id = list[i].sys_id
+                if (id) {
+                    ids.push(String(id))
+                }
             }
         }
-    }
-    if (hasAgent) {
-        table('sn_aia_agent', { sysparm_fields: 'sys_id', sysparm_limit: '1' }, true)
-    }
-
-    // --- The AI surface (vsme-app lib/ai-surface/read-set.js), pack 1.4.0 ----
-    // WI-AI-2 Slice 1: the advisor's AI-surface reads, made as it makes them.
-    // First which of the AI tables this instance has, with their web-service
-    // flag, and whether sys_user carries identity_type; then, for each table
-    // the first read returned, its rows (paged, counted, plain GlideRecord) or
-    // its count. A table not returned is never read. The 29 tables the Table
-    // API does not serve are counted here - a connected scan cannot.
-    section('ai_surface')
-    var AI_READS = [
-        ['sn_aia_agent', '', 'sys_id,name,internal_name,agent_type,channel,'
-            + 'record_type,role,instructions,extends,parent,'
-            + 'external_agent_configuration,' + ORIGIN],
-        ['sn_aia_agent_config', '', 'sys_id,agent,active,public,run_as_user,'
-            + 'specialist_enabled'],
-        ['sn_aia_tool', '', 'sys_id,name,type,record_type,active,'
-            + 'target_document_table,' + ORIGIN],
-        ['sn_aia_agent_tool_m2m', '', 'sys_id,agent,tool,active,execution_mode,'
-            + 'max_auto_executions,inputs'],
-        ['sn_aia_team', '', 'sys_id,name,' + ORIGIN],
-        ['sn_aia_team_member', '', 'sys_id,team,agent'],
-        ['sn_aia_usecase', '', 'sys_id,name,internal_name,execution_mode,team,'
-            + 'record_type,' + ORIGIN],
-        ['sn_aia_trigger_configuration', '', 'sys_id,usecase,active,'
-            + 'run_as_user,channel,enable_discovery,usecase_discovery,'
-            + 'target_table'],
-        ['sn_mcp_server_registry', '', 'sys_id,name,label,source,status,'
-            + ORIGIN],
-        ['sn_mcp_tool_definition', '', 'sys_id,name,active,source,category,'
-            + ORIGIN],
-        ['sn_mcp_server_tool_definition_assoc', '', 'sys_id,mcp_server,'
-            + 'tool_definition,enabled,visibility'],
-        ['sn_mcp_server', '', 'sys_id,name,connection_alias'],
-        ['sn_mcp_server_tool', '', 'sys_id,name,mcp_server'],
-        ['sn_aia_external_agent_provider', '', 'sys_id,name,is_secondary,'
-            + 'version'],
-        ['sn_aia_external_agent_configuration', '', 'sys_id,name,'
-            + 'external_agent_provider,synchronous'],
-        // pack 1.4.1 (WI-AI-2 Slice 2, AI-014): threat-analysis configuration
-        ['sn_ai_sp_threat_analysis_config', '', 'sys_id,active,sample_size,'
-            + 'analysis_type']
-    ]
-    var AI_IDENTITY = 'identity_typeINai_agent,machine'
-    var AI_ID_READS = [
-        ['sys_user', AI_IDENTITY, 'sys_id,user_name,identity_type,active'],
-        ['sys_user_has_role', 'user.' + AI_IDENTITY
-            + '^role.nameINadmin,security_admin^state=active',
-            'sys_id,user,role.name']
-    ]
-    var AI_COUNT_ONLY = ['auth_server_connection_tool_scan_job']
-    AI_COUNT_ONLY.push('auth_server_connection_tool_scan_result')
-    AI_COUNT_ONLY.push('mcp_auth_scopes')
-    AI_COUNT_ONLY.push('np$sys_generative_ai_model_config')
-    var AI_GOV = ['ai_asset_virtual', 'ai_configurations_virtual']
-    AI_GOV.push('asset_metadata_fields', 'asset_metadata_staging')
-    AI_GOV.push('asset_semantic_tag', 'asset_state_lifecycle_mapping')
-    AI_GOV.push('enrichment_field_strategy_m2m')
-    AI_GOV.push('enrichment_recommendation', 'enrichment_strategy')
-    AI_GOV.push('enrichment_target_field', 'enrichment_task')
-    AI_GOV.push('m2m_asset_detail_semantic_tag')
-    AI_GOV.push('reconcile_duplicate_task')
-    AI_GOV.push('reconcile_duplicate_task_detail')
-    AI_GOV.push('st_related_variants')
-    for (var ag = 0; ag < AI_GOV.length; ag++) {
-        AI_COUNT_ONLY.push('sn_ai_governance_' + AI_GOV[ag])
-    }
-    AI_COUNT_ONLY.push('sn_ai_sp_asset_security_task')
-    var AI_AWH = ['client_integration', 'otel_gaic_log', 'policy']
-    AI_AWH.push('policy_attributes', 'policy_mapping', 'policy_type')
-    for (var aw = 0; aw < AI_AWH.length; aw++) {
-        AI_COUNT_ONLY.push('sn_awh_mcp_' + AI_AWH[aw])
-    }
-    AI_COUNT_ONLY.push('sn_awh_st_mcp_tools_view')
-    AI_COUNT_ONLY.push('st_awh_mcp_otel_mcp_servers')
-    AI_COUNT_ONLY.push('st_awh_mcp_otel_mcp_tools')
-    AI_COUNT_ONLY.push('alm_ai_digital_asset', 'auth_server_connection')
-    AI_COUNT_ONLY.push('oauth_entity_scope')
-    AI_COUNT_ONLY.push('sys_agent_access_permission_set_configuration')
-    AI_COUNT_ONLY.push('sys_agent_access_role_configuration')
-    AI_COUNT_ONLY.push('sys_agent_access_role_mapping')
-    var aiAsk = []
-    for (var ar = 0; ar < AI_READS.length; ar++) {
-        if (aiAsk.indexOf(AI_READS[ar][0]) === -1) {
-            aiAsk.push(AI_READS[ar][0])
-        }
-    }
-    for (var ac = 0; ac < AI_COUNT_ONLY.length; ac++) {
-        if (aiAsk.indexOf(AI_COUNT_ONLY[ac]) === -1) {
-            aiAsk.push(AI_COUNT_ONLY[ac])
-        }
-    }
-    aiAsk.sort()
-    var aiPresence = table('sys_db_object', {
-        sysparm_query: 'nameIN' + aiAsk.join(','),
-        sysparm_fields: 'name,ws_access',
-        sysparm_limit: '500'
-    }, true)
-    var aiHave = []
-    if (!aiPresence.error) {
-        for (var ap = 0; ap < aiPresence.result.length; ap++) {
-            aiHave.push(String(aiPresence.result[ap].name))
-        }
-    }
-    var aiColumn = table('sys_dictionary', {
-        sysparm_query: 'name=sys_user^element=identity_type',
-        sysparm_fields: 'name,element',
-        sysparm_limit: '1'
-    }, true)
-    for (var rr = 0; rr < AI_READS.length; rr++) {
-        if (aiHave.indexOf(AI_READS[rr][0]) !== -1) {
-            checkRead(AI_READS[rr][0], AI_READS[rr][1], AI_READS[rr][2])
-        }
-    }
-    if (!aiColumn.error && aiColumn.result.length > 0) {
-        for (var ir2 = 0; ir2 < AI_ID_READS.length; ir2++) {
-            checkRead(AI_ID_READS[ir2][0], AI_ID_READS[ir2][1],
-                AI_ID_READS[ir2][2])
-        }
-    }
-    // pack 1.4.1 (AI-001/002/003): two AI properties by name, always read
-    checkRead('sys_properties', 'nameINsn_aia.enable_aiagents_discovery,'
-        + 'sn_aia.external_agent_guardian_check', 'sys_id,name,value')
-    // pack 1.4.1 (AI-015): AI Control Tower's open security tasks, counted
-    if (aiHave.indexOf('sn_ai_sp_asset_security_task') !== -1) {
-        table('sn_ai_sp_asset_security_task', {
-            sysparm_query: 'active=true',
-            sysparm_fields: 'sys_id',
-            sysparm_limit: '1'
-        }, true)
-    }
-    for (var co = 0; co < AI_COUNT_ONLY.length; co++) {
-        if (aiHave.indexOf(AI_COUNT_ONLY[co]) !== -1) {
-            table(AI_COUNT_ONLY[co], {
-                sysparm_fields: 'sys_id',
-                sysparm_limit: '1'
-            }, true)
-        }
+        ids.sort()
+        return ids
     }
 
-    // --- Security Center (vsme-app lib/isc/read-set.js), pack 1.4.2 ---------
-    // pack 1.4.2 (WI-ISC-1): the advisor's Security Center reads, made as it
-    // makes them (lib/isc/read.js), in its order and on its conditions. First
-    // Security Center's own scope; when it is installed (or the read cannot
-    // say), the web-service flags and the dictionary entries of the fields
-    // read below; the hardening compliance score when its fields are there;
-    // then, when the scan fields are there, the native scans and the check
-    // inventory, and for the newest completed scan its findings (paged), the
-    // checks it executed and its scores. The hardening settings read is the
-    // collector's, made once. No field list names a check's code. Plain
-    // GlideRecord queries, each counted. Nothing here starts a scan: run one
-    // yourself before running this if you want it in the report (optional).
-    section('isc')
-    var ISC_FIELDS = [
-        ['scan_result', 'number,state,scan_type,finding_count,execution_time'],
-        ['scan_check', 'name,active,category,priority'],
-        ['scan_finding', 'result,check,muted'],
-        ['scan_check_execution', 'result,check'],
-        ['scan_score', 'result,category,score'],
-        ['sn_vsc_hardening_compliance_scores',
-            'harc_score,harc_compliant,harc_collected'],
-        ['sn_vsc_instance_hardening_settings', 'compliance_status']
-    ]
-    var ISC_CORE = ['scan_result', 'scan_check', 'scan_finding']
-    ISC_CORE.push('scan_check_execution')
-    var ISC_HARD = ['sn_vsc_hardening_compliance_scores']
-    ISC_HARD.push('sn_vsc_instance_hardening_settings')
-    var ISC_FINDING_PAGE = 1000
-    var ISC_FINDING_MAX_PAGES = 20
-    var ISC_CHECK_PAGE = 1000
-    var ISC_CHECK_MAX_PAGES = 10
-
-    function iscRead(path, params) {
-        return table(path, params, true, true)
+    // The capture time minus 90 days, as the instance writes a date.
+    PLAN_VALUES.ninetyDaysBefore = function (capturedMs) {
+        var day = 24 * 60 * 60 * 1000
+        var since = new Date(capturedMs - 90 * day).toISOString()
+        return since.slice(0, 19).replace('T', ' ')
     }
 
-    function iscText(v) {
-        if (v === undefined || v === null) {
-            return ''
+    // The admins marked web-service-only whose name is safe in a query, sorted.
+    PLAN_VALUES.webServiceOnlyAdmins = function (wsa) {
+        var users = []
+        var list = planRowsOf(wsa)
+        if (list === null) {
+            return users
         }
-        if (typeof v === 'object') {
-            if (v.value === undefined || v.value === null) {
-                return ''
+        for (var w = 0; w < list.length; w++) {
+            var wr = list[w]
+            var wu = wr['user.user_name']
+            var flag = String(wr['user.web_service_access_only'])
+            var safeName = wu && !/[\^,=]/.test(wu)
+            if (safeName && flag === 'true') {
+                if (users.indexOf(wu) === -1) {
+                    users.push(wu)
+                }
             }
-            return String(v.value)
         }
-        return String(v)
+        users.sort()
+        return users
     }
 
-    // every field the advisor reads on these tables, in the dictionary rows
-    function iscVerified(dict, have, names) {
-        if (dict.error) {
+    // Both posture reads were refused for want of permission.
+    PLAN_VALUES.bothRefused = function (one, other) {
+        var a = one.error && one.error.code === 'INSUFFICIENT_PERMISSIONS'
+        var b = other.error && other.error.code === 'INSUFFICIENT_PERMISSIONS'
+        return a && b ? true : false
+    }
+
+    // The probe's table read returned sn_aia_agent.
+    PLAN_VALUES.namesAgentTable = function (dbo) {
+        var list = planRowsOf(dbo)
+        if (list !== null) {
+            for (var d = 0; d < list.length; d++) {
+                if (list[d].name === 'sn_aia_agent') {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    // The table names the rows carry, as text, each once, sorted.
+    PLAN_VALUES.tableNamesSorted = function (kept) {
+        var names = []
+        var list = planRowsOf(kept)
+        if (list !== null) {
+            for (var t = 0; t < list.length; t++) {
+                var nm = list[t].name
+                if (nm && names.indexOf(String(nm)) === -1) {
+                    names.push(String(nm))
+                }
+            }
+        }
+        names.sort()
+        return names
+    }
+
+    // sys_user has both columns the user count needs: active and sys_domain.
+    PLAN_VALUES.hasActiveAndDomain = function (kept) {
+        var seen = {}
+        var list = planRowsOf(kept)
+        if (list !== null) {
+            for (var d = 0; d < list.length; d++) {
+                seen[list[d].element] = true
+            }
+        }
+        return seen.sys_domain && seen.active ? true : false
+    }
+
+    // The names the read returned, as text, in the order it returned them.
+    PLAN_VALUES.namesAsText = function (kept) {
+        var have = []
+        var list = planRowsOf(kept)
+        if (list !== null) {
+            for (var a = 0; a < list.length; a++) {
+                have.push(String(list[a].name))
+            }
+        }
+        return have
+    }
+
+    // A cell as text: a reference's value, '' for none.
+    function planText(v) {
+        if (v && typeof v === 'object') {
+            return v.value === undefined || v.value === null
+                ? '' : String(v.value)
+        }
+        return v === undefined || v === null ? '' : String(v)
+    }
+
+    // The 32-hex ids a column of the rows carries, each once, sorted.
+    function planIds(rows, field) {
+        var seen = {}
+        var out = []
+        for (var i = 0; i < rows.length; i++) {
+            var id = planText(rows[i][field])
+            if (id && /^[0-9a-f]{32}$/.test(id) && !seen[id]) {
+                seen[id] = true
+                out.push(id)
+            }
+        }
+        out.sort()
+        return out
+    }
+
+    // The target table an ACL name is on: the table itself or one of its
+    // fields. null for any other name.
+    function planTargetOf(name, targets) {
+        for (var i = 0; i < targets.length; i++) {
+            if (name === targets[i] || name.indexOf(targets[i] + '.') === 0) {
+                return targets[i]
+            }
+        }
+        return null
+    }
+
+    // Security Center is not known to be absent: its scope row was read
+    // whole and is active, or the read cannot say.
+    PLAN_VALUES.scopeNotAbsent = function (scope) {
+        var installed = null
+        if (!scope.error && scope.total !== null) {
+            var list = scope.result
+            var whole = list.length >= scope.total
+            if (scope.total <= 1 && whole) {
+                installed = false
+                for (var i = 0; i < list.length; i++) {
+                    if (planText(list[i].active).toLowerCase() === 'true') {
+                        installed = true
+                    }
+                }
+            }
+        }
+        return installed !== false
+    }
+
+    // Every column the plan asks of the named tables is in the dictionary
+    // rows read. `fields` lists each table's columns.
+    PLAN_VALUES.columnsConfirmed = function (dict, fields, names) {
+        var list = planRowsOf(dict)
+        if (list === null) {
             return false
         }
-        for (var vn = 0; vn < names.length; vn++) {
-            for (var vf = 0; vf < ISC_FIELDS.length; vf++) {
-                if (ISC_FIELDS[vf][0] === names[vn]) {
-                    var vEach = ISC_FIELDS[vf][1].split(',')
-                    for (var ve = 0; ve < vEach.length; ve++) {
-                        if (!have[names[vn] + '.' + vEach[ve]]) {
+        var have = {}
+        for (var d = 0; d < list.length; d++) {
+            have[planText(list[d].name) + '.' + planText(list[d].element)] = true
+        }
+        for (var n = 0; n < names.length; n++) {
+            for (var f = 0; f < fields.length; f++) {
+                if (fields[f].table === names[n]) {
+                    var each = fields[f].fields.split(',')
+                    for (var e = 0; e < each.length; e++) {
+                        if (!have[names[n] + '.' + each[e]]) {
                             return false
                         }
                     }
@@ -1723,528 +2189,729 @@
         return true
     }
 
-    var iscScope = iscRead('sys_scope', {
-        sysparm_query: 'scope=sn_vsc',
-        sysparm_fields: 'scope,version,active',
-        sysparm_limit: '1'
-    })
-    // installed: true / false, or null when the read cannot say (then the
-    // reads go on, as the advisor's do)
-    var iscInstalled = null
-    if (!iscScope.error && iscScope.total !== null) {
-        var iscScopeRows = listOf(iscScope.result)
-        var iscWhole = iscScopeRows.length >= iscScope.total
-        if (iscScope.total <= 1 && iscWhole) {
-            iscInstalled = false
-            for (var isx = 0; isx < iscScopeRows.length; isx++) {
-                var isAct = iscText(iscScopeRows[isx].active).toLowerCase()
-                if (isAct === 'true') {
-                    iscInstalled = true
-                }
+    // The id of the newest scan in state complete, when it is 32 hex
+    // characters; '' otherwise.
+    PLAN_VALUES.newestCompleteScan = function (results) {
+        var list = planRowsOf(results)
+        var rid = null
+        if (list === null) {
+            list = []
+        }
+        for (var i = 0; i < list.length; i++) {
+            if (planText(list[i].state) === 'complete') {
+                rid = planText(list[i].sys_id)
+                break
             }
         }
-    }
-    if (iscInstalled !== false) {
-        var iscNames = []
-        var iscElements = []
-        for (var ifx = 0; ifx < ISC_FIELDS.length; ifx++) {
-            iscNames.push(ISC_FIELDS[ifx][0])
-            var iscEach = ISC_FIELDS[ifx][1].split(',')
-            for (var iex = 0; iex < iscEach.length; iex++) {
-                if (iscElements.indexOf(iscEach[iex]) === -1) {
-                    iscElements.push(iscEach[iex])
-                }
-            }
-        }
-        iscRead('sys_db_object', {
-            sysparm_query: 'nameIN' + iscNames.join(','),
-            sysparm_fields: 'name,ws_access',
-            sysparm_limit: String(iscNames.length * 2)
-        })
-        var iscDictLimit = iscNames.length * iscElements.length
-        if (iscDictLimit < 50) {
-            iscDictLimit = 50
-        }
-        var iscDict = iscRead('sys_dictionary', {
-            sysparm_query: 'nameIN' + iscNames.join(',')
-                + '^elementIN' + iscElements.join(','),
-            sysparm_fields: 'name,element',
-            sysparm_limit: String(iscDictLimit)
-        })
-        var iscHave = {}
-        if (!iscDict.error) {
-            var iscDictRows = listOf(iscDict.result)
-            for (var idx = 0; idx < iscDictRows.length; idx++) {
-                var idName = iscText(iscDictRows[idx].name)
-                var idEl = iscText(iscDictRows[idx].element)
-                iscHave[idName + '.' + idEl] = true
-            }
-        }
-        if (iscVerified(iscDict, iscHave, ISC_HARD)) {
-            iscRead('sn_vsc_hardening_compliance_scores', {
-                sysparm_query: 'ORDERBYDESCharc_collected',
-                sysparm_fields: 'harc_score,harc_compliant,harc_collected',
-                sysparm_limit: '1'
-            })
-        }
-        if (iscVerified(iscDict, iscHave, ISC_CORE)) {
-            var iscResults = iscRead('scan_result', {
-                sysparm_query: 'ORDERBYDESCsys_created_on',
-                sysparm_fields: 'sys_id,number,state,scan_type,finding_count,'
-                    + 'execution_time,sys_created_on',
-                sysparm_limit: '100'
-            })
-            // paged to completion, at most 10 pages, as the advisor pages
-            var iscCSeen = 0
-            var iscCTotal = 0
-            for (var icx = 0; icx < ISC_CHECK_MAX_PAGES; icx++) {
-                var iscCPage = {
-                    sysparm_query: 'ORDERBYsys_id',
-                    sysparm_fields: 'sys_id,name,active,category,priority,'
-                        + 'sys_class_name',
-                    sysparm_limit: String(ISC_CHECK_PAGE)
-                }
-                if (icx > 0) {
-                    iscCPage.sysparm_offset = String(icx * ISC_CHECK_PAGE)
-                }
-                var iscC = iscRead('scan_check', iscCPage)
-                if (iscC.error || iscC.total === null) {
-                    break
-                }
-                if (iscC.total > iscCTotal) {
-                    iscCTotal = iscC.total
-                }
-                var iscCGot = listOf(iscC.result).length
-                iscCSeen += iscCGot
-                if (iscCSeen >= iscCTotal || iscCGot < ISC_CHECK_PAGE) {
-                    break
-                }
-            }
-            // the newest completed scan: the first complete row of the
-            // newest-first read
-            var iscRid = null
-            var iscRows = []
-            if (!iscResults.error) {
-                iscRows = listOf(iscResults.result)
-            }
-            for (var irx = 0; irx < iscRows.length; irx++) {
-                if (iscText(iscRows[irx].state) === 'complete') {
-                    iscRid = iscText(iscRows[irx].sys_id)
-                    break
-                }
-            }
-            if (iscRid !== null && /^[0-9a-f]{32}$/.test(iscRid)) {
-                // paged to completion, at most 20 pages, as the advisor pages
-                var iscSeen = 0
-                var iscTotal = 0
-                for (var ipx = 0; ipx < ISC_FINDING_MAX_PAGES; ipx++) {
-                    var iscPage = {
-                        sysparm_query: 'result=' + iscRid + '^ORDERBYsys_id',
-                        sysparm_fields: 'check,muted',
-                        sysparm_limit: String(ISC_FINDING_PAGE)
-                    }
-                    if (ipx > 0) {
-                        iscPage.sysparm_offset = String(ipx * ISC_FINDING_PAGE)
-                    }
-                    var iscF = iscRead('scan_finding', iscPage)
-                    if (iscF.error || iscF.total === null) {
-                        break
-                    }
-                    if (iscF.total > iscTotal) {
-                        iscTotal = iscF.total
-                    }
-                    var iscGot = listOf(iscF.result).length
-                    iscSeen += iscGot
-                    if (iscSeen >= iscTotal || iscGot < ISC_FINDING_PAGE) {
-                        break
-                    }
-                }
-                iscRead('scan_check_execution', {
-                    sysparm_query: 'result=' + iscRid + '^ORDERBYsys_id',
-                    sysparm_fields: 'check',
-                    sysparm_limit: '1000'
-                })
-                // its predicate field verified first, as the advisor does
-                if (iscVerified(iscDict, iscHave, ['scan_score'])) {
-                    iscRead('scan_score', {
-                        sysparm_query: 'result=' + iscRid + '^ORDERBYcategory',
-                        sysparm_fields: 'category,score',
-                        sysparm_limit: '100'
-                    })
-                }
-            }
-        }
+        return rid !== null && /^[0-9a-f]{32}$/.test(rid) ? rid : ''
     }
 
-    // --- Routes to admin (pack 1.4.8) --------------------------------------
-    // What can grant a role (vsme-app lib/routes-to-admin/read-set.js): made
-    // after every existing check's reads but the transaction log's (off as
-    // shipped, and last), so the time cap stops these first. No
-    // script and no condition text is read: a script field is named only
-    // in a query. The tables and predicate fields are confirmed first; a
-    // read whose field was not confirmed is not made. The script-include
-    // and REST-operation reads are made only for the tables that are
-    // targets on this instance.
-    section('routes_to_admin')
-    var RT_T = ['sys_user_has_role', 'sys_group_has_role',
-        'sys_user_grmember', 'sys_user_role_contains']
-    var RT_ALL = RT_T.concat(['sys_user_role', 'sys_user',
-        'sys_security_acl', 'sys_security_acl_role',
-        'sys_script_include', 'sys_ws_operation'])
-    var RT_DICT = 'nameINsys_user_has_role,sys_user_role,sys_user,'
-    RT_DICT += 'sys_security_acl,sys_security_acl_role,'
-    RT_DICT += 'sys_group_has_role,sys_user_role_contains,'
-    RT_DICT += 'sys_script_include,sys_ws_operation'
-    RT_DICT += '^elementINactive,advanced,client_callable,condition,'
-    RT_DICT += 'contains,decision_type,group,name,operation,'
-    RT_DICT += 'operation_script,requires_acl_authorization,role,script,'
-    RT_DICT += 'security_attribute,state,sys_security_acl,sys_user_role,'
-    RT_DICT += 'user,user_name'
-
-    function rtVal(v) {
-        if (v && typeof v === 'object') {
-            return v.value === undefined || v.value === null
-                ? '' : String(v.value)
-        }
-        return v === undefined || v === null ? '' : String(v)
-    }
-
-    // an id the instance returns goes into a later query only when it is
-    // a sys_id: any other value could carry a query separator. The app
-    // holds its own reads to the same rule (lib/routes-to-admin/read-set.js
-    // RTA_SYS_ID), so the two paths send the same id lists.
-    var RT_SYS_ID = /^[0-9a-f]{32}$/
-    function rtIds(rows, field) {
-        var seen = {}
-        var out = []
-        for (var i = 0; i < rows.length; i++) {
-            var id = rtVal(rows[i][field])
-            if (id && RT_SYS_ID.test(id) && !seen[id]) {
-                seen[id] = true
-                out.push(id)
+    // The tables and columns the two routes reads confirmed. Nothing is
+    // confirmed unless both completed.
+    PLAN_VALUES.tablesAndColumns = function (tables, columns) {
+        var out = { ok: false, have: {}, col: {} }
+        var t = planRowsOf(tables)
+        var c = planRowsOf(columns)
+        out.ok = t !== null && c !== null
+        if (out.ok) {
+            for (var i = 0; i < t.length; i++) {
+                out.have[planText(t[i].name)] = true
+            }
+            for (var j = 0; j < c.length; j++) {
+                out.col[planText(c[j].name) + '.' + planText(c[j].element)] = true
             }
         }
-        out.sort()
         return out
     }
 
-    // one read per chunk of 100 ids; null when any chunk was not read
-    function rtChunked(path, before, ids, after, fields) {
+    // The role id the rows name, when they name exactly one; '' otherwise.
+    PLAN_VALUES.theOneRoleId = function (ref) {
+        var list = planRowsOf(ref)
+        var ids = list === null ? [] : planIds(list, 'role')
+        return ids.length === 1 ? ids[0] : ''
+    }
+
+    // The read completed and returned no row.
+    PLAN_VALUES.readAndEmpty = function (ref) {
+        var list = planRowsOf(ref)
+        return list !== null && list.length === 0
+    }
+
+    // security_admin's id: from its holders, or, when nobody holds it and the
+    // fallback read ran, from the ACL role rows that name it - unless that
+    // read matched as many rows as the whole table (`all`).
+    PLAN_VALUES.roleIdOrFallback = function (ref, fallback, all) {
+        var list = planRowsOf(ref)
+        var ids = list === null ? [] : planIds(list, 'role')
+        var id = ids.length === 1 ? ids[0] : ''
+        if (fallback === null) {
+            return id
+        }
+        var whole = typeof fallback.total === 'number'
+            && typeof all === 'number'
+            && all > 0 && fallback.total >= all
+        if (!fallback.error && typeof fallback.total === 'number' && !whole) {
+            var fb = planIds(fallback.result, 'sys_user_role')
+            id = fb.length === 1 ? fb[0] : ''
+        }
+        return id
+    }
+
+    // The columns of the ACL read: two are asked only where the instance
+    // has them.
+    PLAN_VALUES.aclColumns = function (confirmed, origin) {
+        var f = 'sys_id,name,operation,operation.name,type,type.name,advanced,'
+        if (confirmed.col['sys_security_acl.decision_type']) {
+            f += 'decision_type,'
+        }
+        if (confirmed.col['sys_security_acl.security_attribute']) {
+            f += 'security_attribute,'
+        }
+        return f + origin
+    }
+
+    // The create and write ACLs on the target tables and their fields.
+    PLAN_VALUES.createAndWriteAcls = function (acls, targets) {
+        var out = []
+        var list = planRowsOf(acls)
+        for (var i = 0; list !== null && i < list.length; i++) {
+            var op = planText(list[i]['operation.name'])
+            var on = planTargetOf(planText(list[i].name), targets)
+            if ((op === 'create' || op === 'write') && on) {
+                out.push(list[i])
+            }
+        }
+        return out
+    }
+
+    PLAN_VALUES.rowIds = function (rows) {
+        return planIds(rows, 'sys_id')
+    }
+
+    // The role ids the ACL role rows name.
+    PLAN_VALUES.roleIdsNamed = function (roleRows) {
+        var list = planRowsOf(roleRows)
+        return planIds(list === null ? [] : list, 'sys_user_role')
+    }
+
+    // The roles an allowing create or write ACL on the first target table
+    // names, admin and security_admin aside.
+    PLAN_VALUES.delegatingRoles = function (acls, roleRows, admin, sec, targets) {
+        var allow = {}
+        for (var i = 0; i < acls.length; i++) {
+            var deny = planText(acls[i].decision_type).indexOf('deny') === 0
+            var primary = planTargetOf(planText(acls[i].name), targets) === targets[0]
+            if (primary && !deny) {
+                allow[planText(acls[i].sys_id)] = true
+            }
+        }
+        var list = planRowsOf(roleRows)
+        if (list === null) {
+            list = []
+        }
         var rows = []
-        var failed = false
-        for (var i = 0; i < ids.length; i += 100) {
-            var q = before + ids.slice(i, i + 100).join(',') + after
-            var got = checkRead(path, q, fields)
-            if (got === null) {
-                failed = true
+        for (var j = 0; j < list.length; j++) {
+            if (allow[planText(list[j].sys_security_acl)]) {
+                rows.push(list[j])
+            }
+        }
+        var all = planIds(rows, 'sys_user_role')
+        var out = []
+        for (var k = 0; k < all.length; k++) {
+            if (all[k] !== admin && all[k] !== sec) {
+                out.push(all[k])
+            }
+        }
+        return out
+    }
+
+    // The target tables that lead to admin on this instance, in the plan's
+    // order: role grants always; group roles and memberships when a group
+    // holds admin; containment when a role contains admin.
+    PLAN_VALUES.liveTargets = function (admin, groups, contains, targets) {
+        var live = {}
+        live[targets[0]] = true
+        var g = planRowsOf(groups)
+        if (admin && g !== null && g.length > 0) {
+            live.sys_group_has_role = true
+            live.sys_user_grmember = true
+        }
+        var c = planRowsOf(contains)
+        for (var i = 0; admin && c !== null && i < c.length; i++) {
+            if (planText(c[i].contains) === admin) {
+                live.sys_user_role_contains = true
+            }
+        }
+        var out = []
+        for (var t = 0; t < targets.length; t++) {
+            if (live[targets[t]]) {
+                out.push(targets[t])
+            }
+        }
+        return out
+    }
+
+    // Who made the global-package rows among the ACLs and the script
+    // includes: names safe in a query, each once, sorted.
+    PLAN_VALUES.globalCreators = function (acls, includes) {
+        var inc = planRowsOf(includes)
+        var made = acls.concat(inc === null ? [] : inc)
+        var by = {}
+        var names = []
+        for (var i = 0; i < made.length; i++) {
+            var who = planText(made[i].sys_created_by)
+            who = who.replace(/^\s+|\s+$/g, '')
+            if (planText(made[i].sys_package) === 'global' && who
+                && /^[^^,=]+$/.test(who) && !by[':' + who]) {
+                by[':' + who] = true
+                names.push(who)
+            }
+        }
+        names.sort()
+        return names
+    }
+
+    // --- The read plan's interpreter -------------------------------------------
+    // GENERATED INTO tools/bundle.js from tools/bundle-src/plan-interpreter.js.
+    // Walks the steps of the plan in order: the gate (`when`), the fan-out
+    // (`each`), the templates, the paging rule, the kept answer (`bind`). It
+    // reads nothing itself: every request goes through the host. Its whole
+    // state is the one object planOpen returns, and planStep makes one request
+    // and comes back.
+    function planOpen() {
+        return {
+            si: 0, g: null, l: null, sec: '', kept: {}, vals: {},
+            check: { counted: {}, total: {} }
+        }
+    }
+
+    // A kept answer or a computed value, by name; null for the answer of a
+    // step that did not run. A value is computed once, from the answers,
+    // values and constants the plan lists for it, and two facts of the run:
+    // the capture time, and a table's unfiltered count.
+    function planValue(plan, host, ps, name) {
+        if (ps.kept.hasOwnProperty(name)) {
+            return ps.kept[name]
+        }
+        if (ps.vals.hasOwnProperty(name)) {
+            return ps.vals[name]
+        }
+        var def = null
+        for (var i = 0; i < plan.values.length; i++) {
+            if (plan.values[i].name === name) {
+                def = plan.values[i]
+            }
+        }
+        if (def === null) {
+            return null
+        }
+        var args = []
+        for (var a = 0; a < def.from.length; a++) {
+            var f = def.from[a]
+            if (f.indexOf('@counted.') === 0) {
+                args.push(ps.check.total[f.slice(9)])
+            } else if (f.charAt(0) === '@') {
+                args.push(host.fact[f.slice(1)])
             } else {
-                rows = rows.concat(got)
+                args.push(planLookup(plan, host, ps, {}, f))
             }
         }
-        return failed ? null : rows
+        var v = PLAN_VALUES[def.fn](args[0], args[1], args[2], args[3], args[4])
+        ps.vals[name] = v
+        return v
     }
 
-    function rtTableOf(name) {
-        for (var i = 0; i < RT_T.length; i++) {
-            if (name === RT_T[i] || name.indexOf(RT_T[i] + '.') === 0) {
-                return RT_T[i]
+    // A name in a template or a gate: a loop item, a constant, or a value.
+    function planLookup(plan, host, ps, scope, name) {
+        if (scope.hasOwnProperty(name)) {
+            return scope[name]
+        }
+        if (plan.consts.hasOwnProperty(name)) {
+            return plan.consts[name]
+        }
+        return planValue(plan, host, ps, name)
+    }
+
+    // A template with every {name} and {name.key} filled in. A list is joined
+    // with commas.
+    function planFill(plan, host, ps, scope, text) {
+        var out = ''
+        var at = 0
+        for (;;) {
+            var open = text.indexOf('{', at)
+            if (open === -1) {
+                break
             }
+            var close = text.indexOf('}', open)
+            var name = text.slice(open + 1, close)
+            var dot = name.indexOf('.')
+            var v = null
+            if (dot === -1) {
+                v = planLookup(plan, host, ps, scope, name)
+            } else {
+                v = planLookup(plan, host, ps, scope, name.slice(0, dot))
+                v = v[name.slice(dot + 1)]
+            }
+            out += text.slice(at, open) + (isArray(v) ? v.join(',') : String(v))
+            at = close + 1
         }
-        return null
+        return out + text.slice(at)
     }
 
-    // ^OR, not nameIN: nameIN on sys_db_object is the table-origin read
-    var rtTables = checkRead('sys_db_object',
-        'name=' + RT_ALL.join('^ORname='), 'name')
-    var rtFields = checkRead('sys_dictionary', RT_DICT, 'name,element')
-    var rtHave = {}
-    var rtCol = {}
-    var rtVerified = rtTables !== null && rtFields !== null
-    if (rtVerified) {
-        for (var rt1 = 0; rt1 < rtTables.length; rt1++) {
-            rtHave[rtVal(rtTables[rt1].name)] = true
+    // A list with an item in it, a text that is not empty, or true.
+    function planTrue(v) {
+        if (isArray(v)) {
+            return v.length > 0
         }
-        for (var rt2 = 0; rt2 < rtFields.length; rt2++) {
-            var rtPair = rtVal(rtFields[rt2].name) + '.'
-            rtCol[rtPair + rtVal(rtFields[rt2].element)] = true
-        }
+        return v === true || (typeof v === 'string' && v !== '')
     }
 
-    // every table and field a read needs was confirmed on this run
-    function rtOk(path, pairs) {
-        if (!rtVerified || !rtHave[path]) {
-            return false
+    // A step's gate. `path` is the table the step reads.
+    function planWhen(plan, host, ps, scope, w, path) {
+        if (w === undefined) {
+            return true
         }
-        for (var i = 0; i < pairs.length; i++) {
-            var tbl = pairs[i].split('.')[0]
-            if (!rtHave[tbl] || !rtCol[pairs[i]]) {
+        var i = 0
+        var a = null
+        if (w.all !== undefined) {
+            for (i = 0; i < w.all.length; i++) {
+                if (!planWhen(plan, host, ps, scope, w.all[i], path)) {
+                    return false
+                }
+            }
+            return true
+        }
+        if (w.needs !== undefined) {
+            // the table and every column named were confirmed by the two
+            // reads the plan names under `confirmed`
+            a = planValue(plan, host, ps, plan.confirmed)
+            if (!a.ok || !a.have[path]) {
                 return false
             }
+            for (i = 0; i < w.needs.length; i++) {
+                if (!a.have[w.needs[i].split('.')[0]] || !a.col[w.needs[i]]) {
+                    return false
+                }
+            }
+            return true
+        }
+        if (w.uncounted !== undefined) {
+            return !ps.check.counted.hasOwnProperty(path)
+        }
+        if (w.ok !== undefined) {
+            for (i = 0; i < w.ok.length; i++) {
+                a = planValue(plan, host, ps, w.ok[i])
+                if (a === null || a.error) {
+                    return false
+                }
+            }
+            return true
+        }
+        if (w.rows !== undefined) {
+            a = planValue(plan, host, ps, w.rows)
+            return a !== null && !a.error && a.result.length > 0
+        }
+        if (w.complete !== undefined) {
+            return planValue(plan, host, ps, w.complete).rows !== null
+        }
+        if (w.flag !== undefined) {
+            return host.flag[w.flag] === true
+        }
+        if (w.has !== undefined) {
+            a = planValue(plan, host, ps, w.has[0])
+            return a.indexOf(planFill(plan, host, ps, scope, w.has[1])) !== -1
+        }
+        return planTrue(planValue(plan, host, ps, w.value))
+    }
+
+    // The items a fan-out runs over: the list itself, or its chunks.
+    function planItems(plan, host, ps, scope, each) {
+        var list = listOf(planLookup(plan, host, ps, scope, each.over))
+        if (each.chunk === undefined) {
+            return list
+        }
+        var out = []
+        for (var i = 0; i < list.length; i += each.chunk) {
+            out.push(list.slice(i, i + each.chunk))
+        }
+        return out
+    }
+
+    function planParams(plan, host, ps, scope, leaf, offset) {
+        var p = {}
+        if (leaf.query !== undefined) {
+            p.sysparm_query = planFill(plan, host, ps, scope, leaf.query)
+        }
+        if (leaf.fields !== undefined) {
+            p.sysparm_fields = planFill(plan, host, ps, scope, leaf.fields)
+        }
+        p.sysparm_limit = String(leaf.limit)
+        if (offset !== null) {
+            p.sysparm_offset = String(offset)
+        }
+        return p
+    }
+
+    function planTable(plan, host, ps, scope, leaf, path, offset) {
+        var p = planParams(plan, host, ps, scope, leaf, offset)
+        return host.table(path, p, leaf.count, leaf.via === 'plain', leaf.omit)
+    }
+
+    // The check rule, one request at a time. When the read has a predicate and
+    // the table has not been counted in this run: one unfiltered count first.
+    // Then page 0, ordered by sys_id, with the total; then the pages the total
+    // asks for, up to the rule's limit, every one of them even after one
+    // fails. The rows of every page, or null when page 0 failed or had no
+    // total, or any page failed.
+    function planCheck(plan, host, ps, scope, leaf, path) {
+        var p = ps.l.p
+        var query = ''
+        if (leaf.query !== undefined) {
+            query = planFill(plan, host, ps, scope, leaf.query)
+        }
+        if (!p.asked) {
+            p.asked = true
+            if (query !== '' && !ps.check.counted.hasOwnProperty(path)) {
+                ps.check.counted[path] = true
+                var uc = host.table(path,
+                    { sysparm_fields: 'sys_id', sysparm_limit: '1' }, true, true)
+                ps.check.total[path] = uc.error ? null : uc.total
+                return true
+            }
+        }
+        var page = host.table(path, {
+            sysparm_query: query === '' ? 'ORDERBYsys_id' : query + '^ORDERBYsys_id',
+            sysparm_fields: planFill(plan, host, ps, scope, leaf.fields),
+            sysparm_limit: String(leaf.limit),
+            sysparm_offset: String(p.n * leaf.limit)
+        }, true, true)
+        if (p.n === 0) {
+            if (page.error || page.total === null) {
+                p.done = true
+                return true
+            }
+            p.total = page.total
+            p.needed = Math.ceil(page.total / leaf.limit)
+            if (p.needed > leaf.page.max) {
+                p.needed = leaf.page.max
+            }
+            p.got = listOf(page.result).slice()
+        } else if (page.error) {
+            p.failed = true
+        } else {
+            p.got = p.got.concat(listOf(page.result))
+        }
+        p.n += 1
+        // "unless a page is left", as 2.6.0's loop has it (cp < needed): a count
+        // that is not a number leaves none
+        if (!(p.n < p.needed)) {
+            p.rows = p.failed ? null : p.got
+            p.done = true
         }
         return true
     }
 
-    // the id of a role, from the reference on a grant row that names it
-    function rtRoleRef(roleName) {
-        var ok = rtOk('sys_user_has_role', ['sys_user_has_role.role',
-            'sys_user_has_role.state', 'sys_user_role.name'])
-        if (!ok) {
-            return { rows: null, id: '' }
+    // What the plan tells the header, at its place in the sequence. Reads
+    // nothing.
+    function planFact(plan, host, ps, leaf) {
+        if (leaf.fact === 'namedReadShort') {
+            if (host.namedShort()) {
+                host.partial('named_read_short')
+            }
+            return
         }
-        var rows = checkRead('sys_user_has_role',
-            'role.name=' + roleName + '^state=active', 'role')
-        var ids = rows === null ? [] : rtIds(rows, 'role')
-        return { rows: rows, id: ids.length === 1 ? ids[0] : '' }
+        // the state of a narrowed read: read, with the number of reads made;
+        // not read, when the read it depends on fell to the time cap;
+        // incomplete otherwise
+        var first = planValue(plan, host, ps, leaf.from[0])
+        var state = 'incomplete'
+        if (first.rows === null && host.capped()) {
+            state = 'not_read'
+        }
+        if (first.rows !== null) {
+            state = 'read'
+        }
+        host.narrow(leaf.fact, state, planValue(plan, host, ps, leaf.from[1]).n)
     }
 
-    var rtAdmin = rtRoleRef('admin').id
-    var rtSecRef = rtRoleRef('security_admin')
-    var rtSec = rtSecRef.id
-    // nobody holds security_admin: one ACL role row that names it
-    if (!rtSec && rtSecRef.rows !== null && rtSecRef.rows.length === 0
-        && rtOk('sys_security_acl_role',
-            ['sys_security_acl_role.sys_user_role', 'sys_user_role.name'])) {
-        if (!unfiltered.hasOwnProperty('sys_security_acl_role')) {
-            unfiltered.sys_security_acl_role = true
-            var rtUc = table('sys_security_acl_role',
-                { sysparm_fields: 'sys_id', sysparm_limit: '1' }, true, true)
-            unfilteredTotal.sys_security_acl_role = rtUc.error
-                ? null : rtUc.total
+    // The next request of the item at hand, by the step's paging rule. False
+    // when the item has no request left.
+    function planRequest(plan, host, ps, scope, leaf) {
+        var p = ps.l.p
+        if (p.done) {
+            return false
         }
-        var rtFb = table('sys_security_acl_role', {
-            sysparm_query: 'sys_user_role.name=security_admin',
-            sysparm_fields: 'sys_user_role',
-            sysparm_limit: '1'
-        }, true, true)
-        // a predicate that matched the whole table names no role
-        var rtFbAll = unfilteredTotal.sys_security_acl_role
-        var rtFbWhole = typeof rtFb.total === 'number'
-            && typeof rtFbAll === 'number'
-            && rtFbAll > 0 && rtFb.total >= rtFbAll
-        if (!rtFb.error && typeof rtFb.total === 'number' && !rtFbWhole) {
-            var rtFbIds = rtIds(listOf(rtFb.result), 'sys_user_role')
-            rtSec = rtFbIds.length === 1 ? rtFbIds[0] : ''
+        var path = planFill(plan, host, ps, scope, leaf.table)
+        if (leaf.kind === 'stats') {
+            host.stats(path)
+            p.done = true
+            return true
+        }
+        if (leaf.kind === 'plain') {
+            host.plain(path)
+            p.done = true
+            return true
+        }
+        var ans = null
+        if (leaf.off !== undefined && host.flag[leaf.off.flag] !== true) {
+            // switched off: recorded as not read, and nothing is asked
+            host.switchedOff(path, planParams(plan, host, ps, scope, leaf, null))
+            p.done = true
+            return true
+        }
+        if (leaf.page === undefined) {
+            ans = planTable(plan, host, ps, scope, leaf, path, null)
+            if (leaf.then !== undefined && leaf.then.indexOf('named') !== -1) {
+                host.named(ans, leaf.limit)
+            }
+            if (leaf.then !== undefined && leaf.then.indexOf('counts') !== -1) {
+                // this read is the table's unfiltered count
+                ps.check.counted[path] = true
+                ps.check.total[path] = ans.error ? null : ans.total
+            }
+            p.ans = ans
+            p.rows = ans.error ? null : ans.result
+            p.done = true
+            return true
+        }
+        if (leaf.page.rule === 'check') {
+            return planCheck(plan, host, ps, scope, leaf, path)
+        }
+        if (leaf.page.rule === 'total') {
+            // no offset on page 0; ends on an error, a missing total, the
+            // rows seen reaching the largest total, a short page, or the
+            // page limit
+            ans = planTable(plan, host, ps, scope, leaf, path,
+                p.n === 0 ? null : p.n * leaf.limit)
+            p.n += 1
+            if (ans.error || ans.total === null) {
+                p.done = true
+                return true
+            }
+            if (ans.total > p.most) {
+                p.most = ans.total
+            }
+            p.seen += ans.result.length
+            if (p.seen >= p.most || ans.result.length < leaf.limit) {
+                p.done = true
+            } else if (p.n >= leaf.page.max) {
+                p.done = true
+            }
+            return true
+        }
+        // walk: the offset is always sent; an error ends it, and so does a
+        // short page (`short`) or an empty one (`empty`), or the page limit
+        ans = planTable(plan, host, ps, scope, leaf, path, p.n * leaf.limit)
+        p.n += 1
+        if (ans.error) {
+            p.done = true
+        } else if (leaf.page.stop === 'short' && ans.result.length < leaf.limit) {
+            p.done = true
+        } else if (leaf.page.stop === 'empty' && ans.result.length === 0) {
+            p.done = true
+        } else if (p.n >= leaf.page.max) {
+            p.done = true
+        }
+        return true
+    }
+
+    // One request of the step at hand. False when the step has none left.
+    function planLeafStep(plan, host, ps, scope, leaf) {
+        var l = ps.l
+        while (l.k < l.items.length) {
+            if (leaf.each !== undefined) {
+                scope[leaf.each.as] = l.items[l.k]
+            }
+            if (l.p === null) {
+                var path = ''
+                if (leaf.kind !== 'fact') {
+                    path = planFill(plan, host, ps, scope, leaf.table)
+                }
+                if (!planWhen(plan, host, ps, scope, leaf.when, path)) {
+                    l.k += 1
+                    continue
+                }
+                if (leaf.kind === 'fact') {
+                    planFact(plan, host, ps, leaf)
+                    l.k += 1
+                    continue
+                }
+                l.n += 1
+                l.p = {
+                    n: 0, done: false, ans: null, rows: null, asked: false,
+                    total: null, needed: 0, got: null, failed: false,
+                    most: 0, seen: 0
+                }
+            }
+            if (planRequest(plan, host, ps, scope, leaf)) {
+                return true
+            }
+            l.ans = l.p.ans
+            l.total = l.p.total
+            if (l.p.rows === null) {
+                l.failed = true
+            } else {
+                l.rows = l.rows.concat(l.p.rows)
+            }
+            l.p = null
+            l.k += 1
+        }
+        return false
+    }
+
+    // What later steps see of a finished step. Nothing, when it did not run.
+    // A single read: its answer. A check read: its rows, or null, and its
+    // total; with `shortIsNull`, rows fewer than the total are null too. A
+    // fan-out: the rows of the items read (`joined`), or null when one of
+    // them was not (`all`), and how many items ran. A step of a group keeps
+    // the rows of every turn of the group, joined.
+    function planKeep(ps, leaf) {
+        var l = ps.l
+        var rows = l.failed ? null : l.rows
+        if (leaf.bind === undefined) {
+            return
+        }
+        if (leaf.each !== undefined) {
+            if (leaf.bind.rule === 'joined') {
+                rows = l.rows
+            }
+            ps.kept[leaf.bind.name] = { rows: rows, n: l.n }
+            return
+        }
+        if (l.n === 0) {
+            return
+        }
+        if (leaf.page === undefined) {
+            ps.kept[leaf.bind] = l.ans
+            return
+        }
+        if (ps.g !== null) {
+            var before = []
+            if (ps.kept.hasOwnProperty(leaf.bind.name)) {
+                before = ps.kept[leaf.bind.name].rows
+            }
+            ps.kept[leaf.bind.name] = { rows: rows === null ? before : before.concat(rows) }
+            return
+        }
+        if (leaf.then !== undefined && leaf.then.indexOf('shortIsNull') !== -1) {
+            if (rows !== null && rows.length < l.total) {
+                rows = null
+            }
+        }
+        ps.kept[leaf.bind] = { rows: rows, total: l.total }
+    }
+
+    function planEnter(host, ps, name) {
+        if (ps.sec !== name) {
+            ps.sec = name
+            host.section(name)
         }
     }
 
-    var RT_NAME = 'nameIN' + RT_T.join(',')
-    for (var rt3 = 0; rt3 < RT_T.length; rt3++) {
-        RT_NAME += '^ORnameSTARTSWITH' + RT_T[rt3] + '.'
-    }
-    // the origin fields with the record's creator (one input of the
-    // origin rule; the app declares the same list on a connection)
-    var RT_ORIGIN = ORIGIN + ',sys_created_by'
-    var RT_ACL_F = 'sys_id,name,operation,operation.name,type,type.name,'
-    RT_ACL_F += 'advanced,'
-    if (rtCol['sys_security_acl.decision_type']) {
-        RT_ACL_F += 'decision_type,'
-    }
-    if (rtCol['sys_security_acl.security_attribute']) {
-        RT_ACL_F += 'security_attribute,'
-    }
-    RT_ACL_F += RT_ORIGIN
-    var rtAcls = null
-    if (rtOk('sys_security_acl', ['sys_security_acl.active',
-        'sys_security_acl.name', 'sys_security_acl.operation'])) {
-        rtAcls = checkRead('sys_security_acl',
-            'active=true^' + RT_NAME, RT_ACL_F)
-    }
-    // which of them carry a condition: ids only, never the condition
-    if (rtOk('sys_security_acl', ['sys_security_acl.active',
-        'sys_security_acl.name', 'sys_security_acl.condition'])) {
-        checkRead('sys_security_acl',
-            'active=true^' + RT_NAME + '^conditionISNOTEMPTY', 'sys_id')
-    }
-    // which of them have a script that can never grant: four reads of
-    // ids only, the script in the predicate. No script text is read.
-    // The spellings and the control value are the app's
-    // (lib/routes-to-admin/read-set.js): the app classifies from the ids.
-    var RT_SCRIPT = ['sys_security_acl.active', 'sys_security_acl.name',
-        'sys_security_acl.advanced', 'sys_security_acl.script']
-    if (rtOk('sys_security_acl', RT_SCRIPT)) {
-        checkRead('sys_security_acl', 'active=true^' + RT_NAME
-            + '^advanced=true^scriptINanswer = false;,answer=false;,'
-            + 'answer = false,answer=false', 'sys_id')
-        checkRead('sys_security_acl', 'active=true^' + RT_NAME
-            + '^advanced=true^scriptISNOTEMPTY', 'sys_id')
-        checkRead('sys_security_acl', 'active=true^' + RT_NAME
-            + '^advanced=true^scriptISEMPTY', 'sys_id')
-    }
-    if (rtOk('sys_security_acl', ['sys_security_acl.active',
-        'sys_security_acl.name', 'sys_security_acl.script'])) {
-        checkRead('sys_security_acl', 'active=true^' + RT_NAME
-            + '^scriptINnowisor-control-'
-            + '9f4c2e7a1b6d4083a5e2c7f09b3d6e18', 'sys_id')
-    }
-    var rtContains = null
-    if (rtOk('sys_user_role_contains', ['sys_user_role_contains.role',
-        'sys_user_role_contains.contains'])) {
-        rtContains = checkRead('sys_user_role_contains', '',
-            'role,contains')
-        // a short read decides no target (the app's rule)
-        if (rtContains !== null && rtContains.length < checkTotal) {
-            rtContains = null
+    // Makes the next request of the plan among the steps before `last`. True
+    // when one was made, false when those steps are done.
+    function planStep(plan, host, ps, last) {
+        for (;;) {
+            if (ps.si >= last) {
+                return false
+            }
+            var top = plan.steps[ps.si]
+            var leaf = top
+            var scope = {}
+            planEnter(host, ps, top.section)
+            if (top.group !== undefined) {
+                if (ps.g === null) {
+                    ps.g = { items: planItems(plan, host, ps, scope, top.each), k: 0, c: 0 }
+                }
+                if (ps.g.k >= ps.g.items.length) {
+                    ps.g = null
+                    ps.si += 1
+                    continue
+                }
+                leaf = top.group[ps.g.c]
+                scope[top.each.as] = ps.g.items[ps.g.k]
+            }
+            if (ps.l === null) {
+                var items = [null]
+                if (leaf.each !== undefined) {
+                    items = planItems(plan, host, ps, scope, leaf.each)
+                }
+                ps.l = {
+                    items: items, k: 0, n: 0, p: null, ans: null, rows: [],
+                    failed: false, total: null
+                }
+            }
+            if (planLeafStep(plan, host, ps, scope, leaf)) {
+                return true
+            }
+            planKeep(ps, leaf)
+            ps.l = null
+            if (ps.g === null) {
+                ps.si += 1
+            } else {
+                ps.g.c += 1
+                if (ps.g.c >= top.group.length) {
+                    ps.g.c = 0
+                    ps.g.k += 1
+                }
+            }
         }
     }
 
-    // the create and write ACLs, by the operation's name
-    var rtCw = []
-    for (var rt4 = 0; rtAcls !== null && rt4 < rtAcls.length; rt4++) {
-        var rtOp = rtVal(rtAcls[rt4]['operation.name'])
-        var rtOn = rtTableOf(rtVal(rtAcls[rt4].name))
-        if ((rtOp === 'create' || rtOp === 'write') && rtOn) {
-            rtCw.push(rtAcls[rt4])
+    // Runs the plan up to and including the last step of the named section.
+    function planRunThrough(plan, host, ps, name) {
+        var last = ps.si
+        for (var i = 0; i < plan.steps.length; i++) {
+            if (plan.steps[i].section === name) {
+                last = i + 1
+            }
         }
-    }
-    var rtRoleRows = null
-    var rtAclIds = rtIds(rtCw, 'sys_id')
-    if (rtAclIds.length && rtOk('sys_security_acl_role',
-        ['sys_security_acl_role.sys_security_acl',
-            'sys_security_acl_role.sys_user_role'])) {
-        rtRoleRows = rtChunked('sys_security_acl_role',
-            'sys_security_aclIN', rtAclIds, '',
-            'sys_security_acl,sys_user_role')
-    }
-    var rtRoles = rtRoleRows === null ? [] : rtRoleRows
-    var rtNamed = rtIds(rtRoles, 'sys_user_role')
-    if (rtNamed.length && rtOk('sys_user_role', ['sys_user_role.name'])) {
-        rtChunked('sys_user_role', 'sys_idIN', rtNamed, '', 'sys_id,name')
-    }
-
-    // the roles an allow create/write ACL on sys_user_has_role names,
-    // admin and security_admin left out: read, never listed
-    var rtAllow = {}
-    for (var rt5 = 0; rt5 < rtCw.length; rt5++) {
-        var rtDeny = rtVal(rtCw[rt5].decision_type).indexOf('deny') === 0
-        var rtPrimary = rtTableOf(rtVal(rtCw[rt5].name)) === RT_T[0]
-        if (rtPrimary && !rtDeny) {
-            rtAllow[rtVal(rtCw[rt5].sys_id)] = true
-        }
-    }
-    var rtDelegRows = []
-    for (var rt6 = 0; rt6 < rtRoles.length; rt6++) {
-        if (rtAllow[rtVal(rtRoles[rt6].sys_security_acl)]) {
-            rtDelegRows.push(rtRoles[rt6])
-        }
-    }
-    var rtDelegAll = rtIds(rtDelegRows, 'sys_user_role')
-    var rtDeleg = []
-    for (var rt7 = 0; rt7 < rtDelegAll.length; rt7++) {
-        if (rtDelegAll[rt7] !== rtAdmin && rtDelegAll[rt7] !== rtSec) {
-            rtDeleg.push(rtDelegAll[rt7])
-        }
-    }
-
-    // the holders: active users only, on both reads
-    var RT_HOLD = ['sys_user_has_role.role', 'sys_user_has_role.state',
-        'sys_user_has_role.user', 'sys_user.active']
-    var RT_ACTIVE = '^state=active^user.active=true'
-    if (rtAdmin && rtOk('sys_user_has_role', RT_HOLD)) {
-        checkRead('sys_user_has_role', 'role=' + rtAdmin + RT_ACTIVE,
-            'user,role')
-    }
-    if (rtDeleg.length && rtOk('sys_user_has_role', RT_HOLD)) {
-        rtChunked('sys_user_has_role', 'roleIN', rtDeleg, RT_ACTIVE,
-            'user,user.user_name,role,inherited')
-    }
-    var rtGroups = null
-    if (rtAdmin && rtOk('sys_group_has_role', ['sys_group_has_role.role'])) {
-        rtGroups = checkRead('sys_group_has_role', 'role=' + rtAdmin,
-            'group,role')
-        if (rtGroups !== null && rtGroups.length < checkTotal) {
-            rtGroups = null
-        }
-    }
-    // the groups that hold security_admin: read, and decides no target
-    if (rtSec && rtOk('sys_group_has_role', ['sys_group_has_role.role'])) {
-        checkRead('sys_group_has_role', 'role=' + rtSec, 'group,role')
-    }
-
-    // the tables that are targets on this instance
-    var rtLive = {}
-    rtLive[RT_T[0]] = true
-    if (rtAdmin && rtGroups !== null && rtGroups.length > 0) {
-        rtLive.sys_group_has_role = true
-        rtLive.sys_user_grmember = true
-    }
-    for (var rt8 = 0; rtAdmin && rtContains !== null
-        && rt8 < rtContains.length; rt8++) {
-        if (rtVal(rtContains[rt8].contains) === rtAdmin) {
-            rtLive.sys_user_role_contains = true
-        }
-    }
-    var RT_OP_F = 'sys_id,name,http_method,requires_acl_authorization,'
-    RT_OP_F += 'web_service_definition,web_service_definition.name,'
-    RT_OP_F += RT_ORIGIN
-    var rtIncRows = []
-    for (var rt9 = 0; rt9 < RT_T.length; rt9++) {
-        if (!rtLive[RT_T[rt9]]) {
+        while (planStep(plan, host, ps, last)) {
             continue
         }
-        if (rtOk('sys_script_include', ['sys_script_include.client_callable',
-            'sys_script_include.active', 'sys_script_include.script'])) {
-            var rtInc = checkRead('sys_script_include',
-                'client_callable=true^active=true^scriptLIKE' + RT_T[rt9],
-                'sys_id,name,api_name,' + RT_ORIGIN)
-            if (rtInc !== null) {
-                rtIncRows = rtIncRows.concat(rtInc)
-            }
-            // the ids whose script names the table as a whole string
-            // (the name closed by a quote): a longer table name is not it
-            checkRead('sys_script_include',
-                'client_callable=true^active=true^scriptLIKE' + RT_T[rt9]
-                + "'^ORscriptLIKE" + RT_T[rt9] + '"', 'sys_id')
-        }
-        if (rtOk('sys_ws_operation', ['sys_ws_operation.active',
-            'sys_ws_operation.operation_script'])) {
-            checkRead('sys_ws_operation',
-                'active=true^operation_scriptLIKE' + RT_T[rt9], RT_OP_F)
-            checkRead('sys_ws_operation',
-                'active=true^operation_scriptLIKE' + RT_T[rt9]
-                + "'^ORoperation_scriptLIKE" + RT_T[rt9] + '"', 'sys_id')
-        }
     }
 
-    // which creators of the global-package ACLs and script includes read
-    // above are users on this instance: the user name and nothing else.
-    // A name that carries a query delimiter is never placed in a query.
-    var rtMade = rtCw.concat(rtIncRows)
-    var rtBy = {}
-    var rtNames = []
-    for (var rt10 = 0; rt10 < rtMade.length; rt10++) {
-        var rtWho = rtVal(rtMade[rt10].sys_created_by)
-        rtWho = rtWho.replace(/^\s+|\s+$/g, '')
-        if (rtVal(rtMade[rt10].sys_package) === 'global' && rtWho
-            && /^[^^,=]+$/.test(rtWho) && !rtBy[':' + rtWho]) {
-            rtBy[':' + rtWho] = true
-            rtNames.push(rtWho)
+    // --- The read plan's host ---------------------------------------------------
+    // What the interpreter may call: the recorder's reads, the section marker,
+    // the short-read rule of named reads, the two switches, and what the plan
+    // tells the header (a reason for a partial capture, the state of a
+    // narrowed read).
+    var narrowed = { dictTableOrigin: { state: 'incomplete', reads: 0 } }
+    var planHost = {
+        table: table,
+        stats: stats,
+        plain: plain,
+        switchedOff: switchedOff,
+        section: section,
+        named: named,
+        fact: { captured_ms: capturedMs },
+        flag: {
+            READ_EMPTY_ACLS: READ_EMPTY_ACLS,
+            READ_TRANSACTION_LOG: READ_TRANSACTION_LOG
+        },
+        capped: function () {
+            return cappedAt !== null
+        },
+        namedShort: function () {
+            return namedShort
+        },
+        partial: function (reason) {
+            sessionReasons.push(reason)
+            partialNotice()
+        },
+        narrow: function (name, state, reads) {
+            narrowed[name].state = state
+            narrowed[name].reads = reads
         }
     }
-    rtNames.sort()
-    if (rtNames.length && rtOk('sys_user', ['sys_user.user_name'])) {
-        rtChunked('sys_user', 'user_nameIN', rtNames,
-            '^user_nameISNOTEMPTY', 'user_name')
-    }
+    var planState = planOpen()
 
-    // --- The transaction log (pack 1.4.6) ----------------------------------
-    // PRIV-002's reads, one per web-service-only admin the collector found,
-    // last: the largest single query (414,980 ms for one on an instance) stops
-    // nothing else at the time cap. ON: made under the cap rule, as every
-    // read. OFF: recorded as not read.
-    section('transaction_log')
-    for (var wx = 0; wx < wsaUsers.length; wx++) {
-        var txParams = {
-            sysparm_query: 'sys_created_by=' + wsaUsers[wx]
-                + '^sys_created_on>=' + since90,
-            sysparm_fields: 'sys_id,sys_created_by,sys_created_on',
-            sysparm_limit: '1'
-        }
-        if (READ_TRANSACTION_LOG) {
-            table('syslog_transaction', txParams, true)
-        } else {
-            switchedOff('syslog_transaction', txParams)
-        }
-    }
+    // --- The reads (the plan: tools/bundle-src/read-plan.json) -----------------
+    // In the plan's order: the tenant reading, as a connected scan reads it
+    // (R-VER-7); the collector's reads; the check reads; the capabilities
+    // probe; the AI surface; Security Center; the routes to admin; and last
+    // the transaction-log reads, so the time cap stops nothing else.
+    planRunThrough(PLAN, planHost, planState, 'transaction_log')
 
     // --- The document (schema 2) ---------------------------------------------
     // One section per printed line: "<name> <json>". header, timings, then

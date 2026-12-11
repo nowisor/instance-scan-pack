@@ -6,7 +6,7 @@
 
 Open-source ServiceNow security check pack that runs inside your instance and produces structured findings consumed by the [nowisor](https://nowisor.com) AI security advisor.
 
-- **Pack version:** 1.4.10
+- **Pack version:** 1.4.11
 - **Finding schema:** v1 (stable; backwards-compat policy in §Schema and versioning)
 - **Log-export schema:** v1 (stable; companion schema for the twin-sensor log export)
 - **License:** Apache-2.0
@@ -252,6 +252,12 @@ chained in order; the advisor recomputes it and refuses a file that was changed,
 malformed line by its line number and section. `bundle.js` is read-only: plain `GlideRecord`
 queries for the check reads added in 1.3.9 and 1.3.10, `GlideRecordSecure` queries for every other read, and
 `GlideAggregate` counts; nothing written.
+
+**`tools/bundle.js` is a generated file.** It is built from the parts in [`tools/bundle-src/`](./tools/bundle-src):
+the reads the script makes are listed as data in `read-plan.json` (table, query, fields, rows per request, and the
+condition each read is made on), and the code beside it walks that list. To change what the script reads, edit
+`tools/bundle-src` and run `node tools/bundle-src/build.mjs`; `node tools/bundle-src/build.mjs --check` says whether
+the committed file equals the build. The file you paste is still the one file, `tools/bundle.js`.
 
 <!-- BEGIN bundle-read-plan: generated from the advisor's read inventory; do not edit by hand -->
 
@@ -590,6 +596,8 @@ Pack versions follow semver:
 - Major (x.0.0): finding schema breaking change (bumps `nowisor_finding_schema`); backwards-compat window: current + previous, 12 months
 
 ### Changelog
+
+**1.4.11 (2026-12-11 — the read plan as data, WI-PACK-7b)** — offline bundle (`tools/bundle.js` 2.6.1, bundle schema 2 unchanged). No read is added, removed or changed, and the file prints what 2.6.0 printed. `tools/bundle.js` is now generated from [`tools/bundle-src/`](./tools/bundle-src): the reads are listed as data in `read-plan.json` and the code beside it walks the list; the file you paste is still the one file. Compared with 2.6.0 on one instance, two runs back to back: 189 reads each, every request the same but for one bound taken from the clock, every answer the same, the read time within 3 % of 2.6.0's. The file is 29 KB larger. One case is handled as 2.6.0 handles it: a count that is not a number ends a check read on its first page.
 
 **1.4.10 (unreleased)** — dependency updates, no rule, read or script changes; only the pack version the tools print changes. Three dev-only transitives of the `@servicenow/sdk` 4.14.0 build toolchain are pinned to patched releases: `glob` → 14.0.7 (it resolved 13.0.6; GHSA-3g3m-2fjr-6pw4 and GHSA-qxr8-q827-836c, both medium), `cross-spawn` → 7.1.2 (it resolved 7.0.6; GHSA-ghv9-86vm-4v8m, critical, Windows only) and `joi` → 17.13.9 (it resolved 17.13.8; GHSA-4528-x5fx-h6hg, high). The lockfile also drops 91 entries nothing in it depended on (an unused native-build chain, with it a second `glob`, 10.5.0). None of the three is part of what the pack installs or runs in an instance; the pack still builds clean.
 
