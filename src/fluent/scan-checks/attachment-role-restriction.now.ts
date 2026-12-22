@@ -7,13 +7,13 @@ export const attachmentRoleRestrictionCheck = ScriptOnlyCheck({
     category: 'security',
     priority: '2',
     shortDescription:
-        'Verifies glide.attachment.role is set to a non-public role to restrict attachment upload/download surface',
+        'Verifies glide.attachment.role is set to a non-public role to restrict who can create attachments',
     description:
-        "The glide.attachment.role property controls which role is required to upload and read attachments via the standard attachment API. When empty or set to 'public', any authenticated session can attach files to records they can read, expanding the malware ingress surface and creating an exfiltration channel from sensitive records. Verified-real property in all_properties_zurich_patch6.json.",
-    resolutionDetails: `Set glide.attachment.role to a non-public role appropriate to the instance (commonly 'attachment_writer' or a custom restricted role). Pair with glide.attachment.extensions allowlist and antivirus integration. Audit existing attachments via sys_attachment for files uploaded under the unrestricted regime.
+        "The glide.attachment.role property controls which role is required to create attachments. It does not control who can download them: the ACLs on sys_attachment or on the parent record do, depending on the access path. When empty or set to 'public', any authenticated session can attach files to records they can read, expanding the malware ingress surface. Verified-real property in all_properties_zurich_patch6.json.",
+    resolutionDetails: `Set glide.attachment.role to a non-public role. Choose a role that already exists on your instance and that the people who upload already hold, or create one and grant it first. Users without the role cannot add attachments once the property is set. Pair with glide.attachment.extensions allowlist and antivirus integration. Audit existing attachments via sys_attachment for files uploaded under the unrestricted regime.
 
 Framework mapping:
-- NIS2 Article 21§2(h): policies and procedures regarding the use of cryptography and, where appropriate, encryption — covers data-at-rest controls including attachments
+- NIS2 Article 21§2(i): human resources security, access control policies and asset management — covers which roles may create attachments
 - ISO 27001 A.5.34: privacy and protection of PII
 - DORA Article 9: ICT risk management framework
 

@@ -17,13 +17,13 @@
     var description
     if (notSetCase) {
         description =
-            'Attachment role restriction property is not registered in sys_properties on this instance. Default behavior permits any authenticated user to upload/download attachments, expanding malware ingress and data exfiltration surface.'
+            'Attachment role restriction property is not registered in sys_properties on this instance. Default behavior permits any authenticated user to create attachments, expanding the malware ingress surface. This property does not control downloads.'
     } else if (emptyCase) {
         description =
-            'Attachment role restriction property is empty. Any authenticated user can upload/download attachments via the standard attachment API.'
+            'Attachment role restriction property is empty. Any authenticated user can create attachments. This property does not control downloads.'
     } else {
         description =
-            "Attachment role restriction is set to 'public', which the platform treats as unrestricted. Any authenticated user can upload/download attachments via the standard attachment API."
+            "Attachment role restriction is set to 'public', a role every authenticated user holds. Any authenticated user can create attachments. This property does not control downloads."
     }
 
     var actualValue
@@ -40,7 +40,7 @@
         nowisor_check_version: '1.0.0',
         nowisor_finding_schema: 'v1',
         framework_mappings: {
-            nis2: ['21.2.h'],
+            nis2: ['21.2.i'],
             iso27001: ['A.5.34'],
             dora: ['9'],
         },
@@ -58,7 +58,8 @@
         description +
         '\n\nCurrent value: ' +
         actualValue +
-        '. Expected: a non-public role name (e.g., attachment_writer).' +
+        '. Expected: a non-public role name. Choose a role that already exists on your instance and that the people who upload already hold, or create one and grant it first.' +
+        ' Users without the role cannot add attachments once the property is set.' +
         '\n\n---NOWISOR_METADATA---\n' +
         JSON.stringify(metadata)
 

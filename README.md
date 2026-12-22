@@ -6,7 +6,7 @@
 
 Open-source ServiceNow security check pack that runs inside your instance and produces structured findings consumed by the [nowisor](https://nowisor.com) AI security advisor.
 
-- **Pack version:** 1.4.11
+- **Pack version:** 1.4.12
 - **Finding schema:** v1 (stable; backwards-compat policy in §Schema and versioning)
 - **Log-export schema:** v1 (stable; companion schema for the twin-sensor log export)
 - **License:** Apache-2.0
@@ -596,6 +596,12 @@ Pack versions follow semver:
 - Major (x.0.0): finding schema breaking change (bumps `nowisor_finding_schema`); backwards-compat window: current + previous, 12 months
 
 ### Changelog
+
+**1.4.12 (2026-12-22 — attachment role check, text)** — the check for `glide.attachment.role` said the property
+controls downloads. It controls who can create attachments. Its NIS2 mapping is Article 21(2)(i), access control
+policies, not (h), cryptography. It no longer names a role to use: it says to choose one the people who upload already
+hold, or to create and grant one first, and warns that others cannot attach files afterwards. The condition that raises the finding, the upload script's reads and the bundle tool
+(2.6.1) are unchanged.
 
 **1.4.11 (2026-12-11 — the read plan as data, WI-PACK-7b)** — offline bundle (`tools/bundle.js` 2.6.1, bundle schema 2 unchanged). No read is added, removed or changed, and the file prints what 2.6.0 printed. `tools/bundle.js` is now generated from [`tools/bundle-src/`](./tools/bundle-src): the reads are listed as data in `read-plan.json` and the code beside it walks the list; the file you paste is still the one file. Compared with 2.6.0 on one instance, two runs back to back: 189 reads each, every request the same but for one bound taken from the clock, every answer the same, the read time within 3 % of 2.6.0's. The file is 29 KB larger. One case is handled as 2.6.0 handles it: a count that is not a number ends a check read on its first page.
 

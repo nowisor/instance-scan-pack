@@ -29,7 +29,7 @@
     // recorded as not read, and the check it feeds is not assessed. ON: they
     // are made last, so the time cap stops nothing else.
     var READ_TRANSACTION_LOG = false
-    var PACK_VERSION = '1.4.11'
+    var PACK_VERSION = '1.4.12'
     var TOOL_VERSION = '2.6.1'
     var SEPARATOR = '---NOWISOR_BUNDLE---'
     var END_SEPARATOR = '---NOWISOR_BUNDLE_END---'
